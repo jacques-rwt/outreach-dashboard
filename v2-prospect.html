@@ -507,6 +507,35 @@ select.nan{color:var(--nan);border-color:var(--nan);border-style:dashed}
 .rx-ring span{position:relative;z-index:1;font-size:12px;font-weight:600;color:var(--text)}
 .rx-tabs{display:flex;gap:6px;margin-bottom:8px}
 .rx-note{margin-top:10px}
+.bx-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.bx-toggle{display:inline-flex;border:1px solid var(--line2);border-radius:999px;padding:2px;gap:2px}
+.bx-toggle button{cursor:pointer;font:inherit;font-size:12px;padding:5px 13px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text2)}
+.bx-toggle button.on{background:var(--orange-soft);border-color:var(--orange-line);color:var(--text)}
+.bx-tag{display:inline-block;font-size:10px;padding:0 6px;margin-left:4px;border-radius:999px;border:1px solid var(--line2);color:var(--text3)}
+.bx-req{margin-left:8px;font-size:11px;color:var(--text3)}
+.bx-sentence{font-size:17px;line-height:1.5;color:var(--text2);margin:0 0 14px}
+.bx-sentence b{color:var(--text);font-weight:600}
+.bx-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,2fr);gap:12px;margin-bottom:16px}
+@media (max-width:1100px){.bx-cards{grid-template-columns:repeat(3,minmax(0,1fr))}.bx-replies{grid-column:1/-1}}
+@media (max-width:640px){.bx-cards{grid-template-columns:minmax(0,1fr)}}
+.bx-n{font-size:30px;font-weight:500;color:var(--text);margin-top:8px;line-height:1.1}
+.bx-conn{font-size:12px;color:var(--text2);margin-top:8px}
+.bx-replies .l{margin-bottom:6px}
+.bx-replies .r,.bx-replies .bx-line,.bx-replies .sub{padding-right:4px}
+.bx-line{font-size:13px;color:var(--text2);margin-top:6px}.bx-line b{color:var(--text);font-weight:600}
+.bx-replies .sub.bx-hint{color:var(--orange)}
+.bx-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 18px;margin-bottom:8px}
+.bx-tools .rx-tabs{margin:0;flex-wrap:wrap}
+.bx-wrap{overflow-x:auto}
+.bx-wrap table{min-width:560px}
+.bx-wrap .rxMain th,.bx-wrap .rxLate th{white-space:normal}
+.bx-wrap .rxMain td,.bx-wrap .rxLate td{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.bx-wrap .rxMain td .rx-pill{white-space:nowrap}
+.bx-more{display:flex;justify-content:center;margin-top:10px}
+.bx-foot{font-size:12px;margin-top:12px;display:flex;flex-direction:column;gap:3px}
+.bx-stale{font-size:12px;color:var(--orange);margin-bottom:10px}
+.bx .bv-spin{display:inline-block;flex:none}
+.bx .bv-spin.bx-mini{width:11px;height:11px;margin-right:6px;vertical-align:-1px}
 .rxMain table,.rxLate table{width:100%;border-collapse:collapse}
 .rxMain th,.rxLate th{text-align:left;font-size:11px;letter-spacing:.05em;text-transform:uppercase;font-weight:500;color:var(--text3);padding:8px;cursor:pointer;white-space:nowrap}
 .rxMain td,.rxLate td{padding:8px;border-top:1px solid var(--line);font-size:13px;color:var(--text);vertical-align:middle}
@@ -2077,7 +2106,7 @@ function bvLoadAll() {
 const BV_PENCIL = '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
 const BV_SLOT_DOT = ['#F97400', '#00BED6', '#8E8E8E'];
 function bvDrawCards() {
-  rxBuyerSync();
+  bxDraw();   /* mandate names show on the panel's chips */
   $('bvCards').innerHTML = bvCodes().map((c, ci) => {
     const L = BV.lists[c], name = bvNameOf(c), sm = bvSlotSummary(c);
     const total = sm ? sm.active + ' active of ' + sm.total : '';
@@ -2403,6 +2432,7 @@ $('bvCards').addEventListener('click', e => {
     b = card.querySelector('.bv-pick'); if (!b) return;
   }
   const code = b.dataset.slot;
+  if (b.dataset.act === 'pick' || b.dataset.act === 'sumfilter') bxPick(code);
   if (b.dataset.act === 'pick' && code !== BV.slot) {
     BV.slot = code; BV.checked.clear(); BV.bulkStatus = ''; BV.shown = BV_PAGE; bvNotice('');
     if (!BV.lists[code] || BV.lists[code].state === 'error') bvLoadSlot(code); else bvDrawAll();
@@ -2663,7 +2693,7 @@ function drawHomePros() {
 function drawHome() { drawHomeHead(); drawHomeCharts(); drawHomeQueue(); drawHomeMandates(); drawHomePros(); }
 $('paneHome').addEventListener('click', e => {
   const g = e.target.closest('[data-go]'); if (g) return showTab(g.dataset.go);
-  const m = e.target.closest('.hmc'); if (m) { BV.slot = m.dataset.slot; showTab('buyers'); }
+  const m = e.target.closest('.hmc'); if (m) { BV.slot = m.dataset.slot; bxPick(BV.slot); showTab('buyers'); }
 });
 $('hAddPro').addEventListener('click', apOpen);
 
@@ -2699,7 +2729,7 @@ async function reloadReplies() { await Promise.all([loadChart(), loadTable()]); 
 async function refreshAll() {
   $('refreshBtn').disabled = true;
   try {
-    rxLoad();
+    rxLoad(); bxLoad(true);
     await Promise.all([loadChart(), loadTable(), loadPipeline(), loadOptions()]);
     drawSummary(); drawDay(); drawLeads();   /* labels may have come from the options route */
     $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -2805,28 +2835,28 @@ function rxMake(host, cfg) {
   const P = { host, cfg, camp: cfg.defCamp, rep: 'all', tab: 'main', open: {}, sort: ['replied', -1], data: null, err: '', loading: true };
   RX.panels.push(P);
   host.className = 'panel rxp';
-  const campList = () => cfg.mode === 'buyers' ? [['all', 'All buyers'], ...bvCodes().map(c => [c, bvNameOf(c) || c])] : [['all', 'All'], ['bd', 'Outreach'], ['buyer', 'Buyers']];
+  const campList = () => [['all', 'All'], ['bd', 'Outreach'], ['buyer', 'Buyers']];
   P.drawShell = () => {
     host.innerHTML = `<div class="row"><h2>${esc(cfg.title)}</h2><div class="grow"></div><span class="muted rxRange"></span></div>` +
-      `<div class="rx-filters"><div class="rx-grp"><span class="muted">${cfg.mode === 'buyers' ? 'Buyer campaign' : 'Campaigns'}</span><span class="gCamp">${rxBtns(campList(), P.camp)}</span></div>` +
+      `<div class="rx-filters"><div class="rx-grp"><span class="muted">Campaigns</span><span class="gCamp">${rxBtns(campList(), P.camp)}</span></div>` +
       `<div class="rx-grp"><span class="muted">Replies counted</span><span class="gRep">${rxBtns([['all', 'All replies'], ['engaged', 'Engaged only'], ['auto', 'Auto-replies only']], P.rep)}</span></div></div>` +
       '<div class="rxBody"></div>';
     host.querySelectorAll('.gCamp button').forEach(b => b.onclick = () => { P.camp = b.dataset.v; P.shell = null; P.draw(); });
     host.querySelectorAll('.gRep button').forEach(b => b.onclick = () => { P.rep = b.dataset.v; P.shell = null; P.draw(); });
-    P.shell = P.camp + '|' + P.rep + '|' + campList().length;
+    P.shell = P.camp + '|' + P.rep;
   };
   P.compute = () => {
-    const d = P.data, ok = r => P.camp === 'all' ? (cfg.mode !== 'buyers' || r.kind === 'buyer') : cfg.mode === 'buyers' ? (r.kind === 'buyer' && r.buyerSlot === P.camp) : r.kind === P.camp;
+    const d = P.data, ok = r => P.camp === 'all' || r.kind === P.camp;
     const counts = r => r.replied && (P.rep === 'all' || (P.rep === 'auto') === !!r.ooo);
     const rows = d.contacted.filter(ok).map(r => ({ ...r, hit: counts(r) }));
     const late = d.late.filter(ok).filter(r => P.rep === 'all' || (P.rep === 'auto') === !!r.ooo);
     const by = {}; rows.forEach(r => { const k = r.companyId || r.company.toLowerCase(); (by[k] = by[k] || { name: r.company, kind: r.kind, slot: r.buyerSlot, list: [] }).list.push(r); });
     const cos = Object.values(by).map(c => ({ ...c, contacted: c.list.length, replied: c.list.filter(x => x.hit).length, steps: c.list.reduce((s, x) => s + x.stepsInWindow, 0) }));
-    const cr = d.connectionRequestsSent || {}, conn = P.camp === 'all' && cfg.mode !== 'buyers' ? (cr.bd || 0) + (cr.buyer || 0) : (cfg.mode === 'buyers' || P.camp === 'buyer') ? (cr.buyer || 0) : (cr.bd || 0);
+    const cr = d.connectionRequestsSent || {}, conn = P.camp === 'all' ? (cr.bd || 0) + (cr.buyer || 0) : P.camp === 'buyer' ? (cr.buyer || 0) : (cr.bd || 0);
     return { rows, late, cos, conn };
   };
   P.draw = () => {
-    if (!P.shell || P.shell !== P.camp + '|' + P.rep + '|' + (cfg.mode === 'buyers' ? bvCodes().length + 1 : 3)) P.drawShell();
+    if (P.shell !== P.camp + '|' + P.rep) P.drawShell();
     const body = host.querySelector('.rxBody');
     if (P.err) { body.innerHTML = `<div class="muted" style="padding:10px 0">${esc(P.err)}</div>`; return; }
     if (!P.data) { body.innerHTML = '<div class="muted" style="padding:10px 0">Loading...</div>'; return; }
@@ -2834,7 +2864,7 @@ function rxMake(host, cfg) {
     if (cfg.onStat) cfg.onStat(rxPct(rep, c.rows.length), `${rep} of ${c.rows.length} contacted`);
     host.querySelector('.rxRange').textContent = P.data.range.from + ' to ' + P.data.range.to;
     const k = P.sort[0], dir = P.sort[1], list = c.cos.slice().sort((a, b) => typeof a[k] === 'string' ? dir * a[k].localeCompare(b[k]) : dir * (a[k] - b[k]));
-    const slotTag = r => cfg.mode === 'buyers' ? (P.camp === 'all' && r.slot ? ` <span class="rx-pill buy">${esc(bvNameOf(r.slot) || r.slot)}</span>` : '') : (r.kind === 'buyer' ? ' <span class="rx-pill buy">Buyer</span>' : '');
+    const slotTag = r => r.kind === 'buyer' ? ' <span class="rx-pill buy">Buyer</span>' : '';
     const main = '<table><thead><tr><th data-k="name">Company</th><th data-k="contacted">Contacts contacted</th><th data-k="replied">Contacts replied</th><th data-k="steps">Steps sent</th><th>Status</th></tr></thead><tbody>' +
       (list.length ? list.map(r => {
         const open = P.open[r.name];
@@ -2870,11 +2900,201 @@ async function rxLoad() {
   catch (e) { RX.panels.forEach(p => { p.data = null; p.err = e.message; p.draw(); }); }
 }
 function rxApplyStat() { const a = $('st2'), b = $('st2s'); if (!a) return; a.textContent = RX.stat ? RX.stat[0] : '...'; b.textContent = RX.stat ? RX.stat[1] : ''; }
-function rxBuyerSync() { const p = RX.panels.find(x => x.cfg.mode === 'buyers'); if (!p) return; if (BV.slot && p.camp !== BV.slot && bvCodes().includes(BV.slot)) p.camp = BV.slot; p.shell = null; p.draw(); }
 function rxInit() {
   rxMake($('rxHome'), { title: 'Who we contacted, and who replied', mode: 'all', camps: [], defCamp: 'all' });
   rxMake($('rxOutreach'), { title: 'Who we contacted, and who replied', mode: 'all', camps: [], defCamp: 'bd' });
-  rxMake($('rxBuyers'), { title: 'Buyer campaigns: who we contacted, and who replied', mode: 'buyers', camps: [], defCamp: 'all' });
+}
+
+/* ================= BUYERS REPLY PANEL (counting rules v2) ================= */
+/* One rule, worked out on the server (rules=v2). Headline numbers are the server's summary; the table is built from its rows.
+   GET /dashboard/reach?rules=v2&from&to  (last 7 or 30 days)   |   ?rules=v2&period=all  (each mandate from its first send)
+   -> { rules:'v2', range, summary:{ S1,S2,S3,allLive: { mandateFrom, period, allTime } }, contacted:[row], late:[row], bySlot:{ S1:{contacted,late} } } */
+const BX = { period: '30', chip: 'allLive', rep: 'all', tab: 'main', open: {}, all: false, sort: ['replied', -1], cache: {}, busy: {}, err: {}, since: {}, timer: null, retry: null };
+const BX_PERIODS = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['all', 'All time']];
+const BX_FILTERS = [['all', 'All replies'], ['real', 'Real replies'], ['auto', 'Auto-replies']];
+const BX_TOP = 8;
+async function bxFetch(period) {
+  if (S.mode === 'demo') { await new Promise(r => setTimeout(r, 350)); return bxDemo(period); }
+  const r = rangeFor(period === 'all' ? '30' : period);
+  const res = await apiRaw('/dashboard/reach?rules=v2&' + (period === 'all' ? 'period=all' : `from=${r.from}&to=${r.to}`));
+  if (res.status === 503) throw Object.assign(new Error('The server is still loading its data. Trying again in 15 seconds.'), { retry: true });
+  if (res.status !== 200) throw new Error('Could not load the buyer numbers (server error ' + res.status + ').');
+  if (!res.body || res.body.rules !== 'v2') throw new Error('The server does not have the new counting yet.');
+  return res.body;
+}
+/** Load the shown period. What is already on screen stays there while it is fetched again. */
+async function bxLoad(force) {
+  const p = BX.period, hit = BX.cache[p];
+  if (BX.busy[p] || (!force && hit && Date.now() - hit.t < 60000)) return bxDraw();
+  BX.busy[p] = true; BX.since[p] = Date.now(); delete BX.err[p]; clearTimeout(BX.retry);
+  bxDraw();
+  try { BX.cache[p] = { t: Date.now(), d: await bxFetch(p) }; }
+  catch (e) {
+    BX.err[p] = e.message === 'Failed to fetch' ? "Can't reach the server." : e.message;
+    if (e.retry) BX.retry = setTimeout(() => bxLoad(true), 15000);
+  }
+  BX.busy[p] = false; bxDraw();
+}
+/** A mandate card was picked: show that slot. The chips themselves are never moved by a redraw. */
+function bxPick(code) { if (bvCodes().includes(code)) { BX.chip = code; BX.all = false; bxDraw(); } }
+const bxNum = n => Number(n || 0).toLocaleString('en-US');
+const bxPct = v => v == null ? 'n/a' : (Math.round(v * 1000) / 10) + '%';
+const bxDate = (day, year) => day ? new Date(String(day).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', year ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' }) : '';
+const bxS = (n, one, many) => bxNum(n) + ' ' + (n === 1 ? one : many || one + 's');
+const bxLabel = code => code === 'allLive' ? 'All live' : bvNameOf(code) || code;
+const bxTag = code => `<span class="bx-tag">${esc(code)}</span>`;
+function bxRows(d) {
+  if (BX.chip === 'allLive') return { contacted: d.contacted.filter(r => r.kind === 'buyer'), late: d.late.filter(r => r.kind === 'buyer') };
+  return (d.bySlot && d.bySlot[BX.chip]) || { contacted: [], late: [] };
+}
+/* The reply filter works on the table only: auto-replies are never in the numbers above it. */
+const bxHas = r => BX.rep === 'all' || (BX.rep === 'real' ? r.replied || r.earlierReply : r.autoReply);
+function bxCompanies(rows) {
+  const by = {};
+  rows.filter(bxHas).forEach(r => { const k = r.companyId || r.company.toLowerCase(); (by[k] = by[k] || { key: String(k), name: r.company, slots: new Set(), list: [] }).list.push(r); (r.slots || []).forEach(s => by[k].slots.add(s)); });
+  return Object.values(by).map(c => ({ ...c, contacted: c.list.length, replied: c.list.filter(x => x.replied).length, earlier: c.list.filter(x => x.earlierReply).length, auto: c.list.filter(x => x.autoReply).length, steps: c.list.reduce((s, x) => s + x.stepsInWindow, 0) }));
+}
+const bxStatus = (replied, earlier, auto) => replied ? '<span class="rx-pill eng">Replied</span>' : earlier ? '<span class="rx-pill">Replied to earlier outreach</span>' : auto ? '<span class="rx-pill">Auto-reply only</span>' : '<span class="rx-pill">No reply yet</span>';
+function bxSentence(sum) {
+  const m = sum.period, who = BX.chip === 'allLive' ? '' : ' for ' + esc(bxLabel(BX.chip));
+  if (!m.from) return `Nothing has been sent${who} yet.`;
+  const when = BX.period === 'all' ? `Since the first send on ${bxDate(m.from, true)}` : `In the last ${BX.period} days (${bxDate(m.from)} to ${bxDate(m.to)})`;
+  const earlier = BX.period !== 'all' && m.companies.fromEarlier ? ` ${bxNum(m.companies.fromEarlier)} ${m.companiesContacted ? 'more ' : ''}${m.companies.fromEarlier === 1 ? 'company' : 'companies'} replied to earlier outreach, not in ${m.companiesContacted ? 'that' : 'a'} rate.` : '';
+  if (!m.companiesContacted) return `${when} we contacted no companies${who}.${earlier}`;
+  return `${when} we contacted <b>${bxS(m.companiesContacted, 'company', 'companies')}</b>${who}, and <b>${bxNum(m.companies.fromWindow)}</b> of them replied (<b>${bxPct(m.companies.rate)}</b>).${earlier}`;
+}
+function bxCards(sum) {
+  const m = sum.period, a = sum.allTime, p = m.people, co = m.companies, all = BX.period === 'all';
+  const since = a.from ? 'since ' + bxDate(a.from, true) : 'nothing sent yet';
+  const tile = (k, n, t, extra) => `<div class="rx-card"><div class="k">${k}</div><div class="bx-n">${bxNum(n)}</div><div class="sub" title="${esc(since)}">All time: ${bxNum(t)}</div>${extra || ''}</div>`;
+  return '<div class="bx-cards">' +
+    tile('Companies contacted', m.companiesContacted, a.companiesContacted) +
+    tile('People contacted', m.peopleContacted, a.peopleContacted) +
+    tile('Messages sent', m.messagesSent, a.messagesSent, `<div class="bx-conn">Connection requests: ${bxNum(m.connectionRequests)} *</div>`) +
+    `<div class="rx-card bx-replies">${rxRing(co.fromWindow, m.companiesContacted)}<div class="k">Replies (people)</div>` +
+      `<div class="l">${all ? 'Replies, all time' : 'Replies in this window'}<b>${bxNum(p.repliesInWindow)}</b></div>` +
+      `<div class="bx-line"><b>${bxNum(p.fromWindow)}</b> ${all ? 'after a message we have on record' : 'from outreach sent in this window'}</div>` +
+      `<div class="r">Rate: ${bxPct(p.rate)} of people, ${bxPct(co.rate)} of companies (${bxNum(co.fromWindow)} of ${bxNum(m.companiesContacted)})</div>` +
+      `<div class="bx-line"><b>${bxNum(p.fromEarlier)}</b> ${all ? 'with no message on record before them' : 'from earlier outreach'}: shown, not in the rate</div>` +
+      `<div class="sub">${bxS(p.autoReplyOnly, 'person', 'people')} sent only an auto-reply. Auto-replies are never counted.</div>` +
+      (BX.period === '7' ? '<div class="sub bx-hint">A 7 day rate looks low: recent messages have had little time to get a reply.</div>' : '') +
+    '</div></div>';
+}
+function bxFoot(sum) {
+  const m = sum.period, src = (label, x) => `${label}: ${bxS(x.companiesContacted, 'company', 'companies')}, ${bxS(x.peopleContacted, 'person', 'people')}, ${bxS(x.messagesSent, 'message')}, ${bxS(x.repliesFromWindow, 'reply', 'replies')} in the rate`;
+  return '<div class="bx-foot muted"><div>* Connection requests are not counted as messages, and a request alone does not make anyone contacted.</div>' +
+    `<div>${src('Salesforge', m.bySource.salesforge)}.</div><div>${src('Instantly', m.bySource.instantly)}.</div><div>A company or person reached through both counts once in the tiles.</div>` +
+    (m.messagesWithoutEmail ? `<div>${bxS(m.messagesWithoutEmail, 'message')} went to LinkedIn leads with no email: counted in Messages sent, not in people or companies.</div>` : '') +
+    '<div>Instantly sends are on record from Nov 24, 2026.</div></div>';
+}
+function bxTable(d) {
+  const rows = bxRows(d), late = rows.late.filter(bxHas).sort((a, b) => String(b.repliedAt || b.autoReplyAt).localeCompare(String(a.repliedAt || a.autoReplyAt)));
+  const key = BX.sort[0], dir = BX.sort[1];
+  const cos = bxCompanies(rows.contacted).sort((a, b) => (key === 'name' ? dir * a.name.localeCompare(b.name) : dir * (a[key] - b[key])) || b.earlier - a.earlier || b.steps - a.steps || a.name.localeCompare(b.name));
+  const main = BX.tab === 'main', list = main ? cos : late, shown = BX.all ? list : list.slice(0, BX_TOP);
+  const who = slots => BX.chip === 'allLive' ? [...slots].sort().map(s => ` <span class="rx-pill buy">${esc(bxLabel(s))}</span>`).join('') : '';
+  const th = (k, label) => `<th data-k="${k}">${label}${key === k ? (dir < 0 ? ' &#9662;' : ' &#9652;') : ''}</th>`;
+  let h = `<div class="bx-tools"><div class="rx-tabs"><button data-tab="main" class="${main ? 'on' : ''}">${BX.period === 'all' ? 'Companies contacted' : 'Contacted in this window'} (${bxNum(cos.length)})</button><button data-tab="late" class="${main ? '' : 'on'}">${BX.period === 'all' ? 'Replies with no message on record' : 'Replies from earlier outreach'} (${bxNum(late.length)})</button></div>` +
+    `<div class="rx-grp"><span class="muted">Show in table</span><span>${BX_FILTERS.map(o => `<button data-rep="${o[0]}" class="${BX.rep === o[0] ? 'on' : ''}" aria-pressed="${BX.rep === o[0]}">${o[1]}</button>`).join('')}</span></div></div>`;
+  if (main) {
+    h += '<div class="bx-wrap"><div class="rxMain"><table><thead><tr>' + th('name', 'Company') + th('contacted', 'People contacted') + th('replied', 'People replied') + th('steps', 'Messages') + '<th>Status</th></tr></thead><tbody>' +
+      (shown.length ? shown.map(c => {
+        const open = BX.open[c.key];
+        let r = `<tr class="co" data-co="${esc(c.key)}" tabindex="0" aria-expanded="${open ? 'true' : 'false'}"><td><b>${open ? '&#9662; ' : '&#9656; '}${esc(c.name)}</b>${who(c.slots)}</td><td>${c.contacted}</td><td>${c.replied} of ${c.contacted}</td><td>${c.steps}</td><td>${bxStatus(c.replied, c.earlier, c.auto)}</td></tr>`;
+        if (open) r += c.list.map(x => `<tr class="sub"><td style="padding-left:26px">${esc(x.name || x.email)}</td><td></td><td>${x.replied ? 'After message ' + (x.replyStep || '?') + ' (' + bxDate(x.repliedAt) + ')' : x.earlierReply ? 'Earlier outreach (' + bxDate(x.repliedAt) + ')' : x.autoReply ? 'Auto-reply (' + bxDate(x.autoReplyAt) + ')' : '-'}</td><td>${x.stepsInWindow}</td><td>${bxStatus(x.replied, x.earlierReply, x.autoReply)}</td></tr>`).join('');
+        return r; }).join('') : `<tr><td colspan="5" class="muted" style="padding:14px 8px">${BX.rep === 'all' ? 'Nobody was contacted in this window.' : 'No company matches this filter.'}</td></tr>`) + '</tbody></table></div></div>';
+  } else {
+    h += shown.length ? '<div class="bx-wrap"><div class="rxLate"><table><thead><tr><th>Contact</th><th>Company</th><th>Last message before the reply</th><th>Replied</th><th>Type</th></tr></thead><tbody>' +
+      shown.map(r => { const auto = r.ooo; return `<tr><td>${esc(r.name || r.email)}</td><td>${esc(r.company)}${who(r.slots || [])}</td><td>${auto ? '-' : bxDate(r.lastStepAt) || 'none on record'}</td><td>${bxDate(auto ? r.autoReplyAt : r.repliedAt)}</td><td><span class="rx-pill${auto ? '' : ' eng'}">${auto ? 'Auto-reply' : 'Real reply'}</span></td></tr>`; }).join('') + '</tbody></table></div></div>'
+      : '<div class="muted rx-note">Nothing here for this period and filter.</div>';
+  }
+  if (list.length > BX_TOP) h += `<div class="bx-more"><button class="btn btn-sm" data-more aria-expanded="${BX.all ? 'true' : 'false'}">${BX.all ? 'Show top ' + BX_TOP + ' only' : 'Show all ' + bxNum(list.length)}</button></div>`;
+  return h;
+}
+function bxDraw() {
+  const host = $('rxBuyers'); if (!host) return;
+  const p = BX.period, hit = BX.cache[p], d = hit && hit.d, busy = BX.busy[p], err = BX.err[p];
+  const sumOf = code => d && d.summary[code];
+  const chip = code => { const s = sumOf(code), name = bxLabel(code); return `<button data-chip="${esc(code)}" class="${BX.chip === code ? 'on' : ''}" aria-pressed="${BX.chip === code}">${esc(name)}${code !== 'allLive' && name !== code ? ' ' + bxTag(code) : ''}<span class="bx-req">${s ? bxS(s.period.connectionRequests, 'request') : d ? '0 requests' : '...'}</span></button>`; };
+  let body;
+  if (!d && err) body = `<div class="muted" style="padding:14px 0" role="status">${esc(err)} <button class="btn btn-sm" data-retry>Try again</button></div>`;
+  else if (!d) {
+    const secs = Math.round((Date.now() - (BX.since[p] || Date.now())) / 1000);
+    body = `<div class="bv-load" role="status"><span class="bv-spin"></span><span>Loading buyer numbers... <b class="bxSecs">${secs} s</b><br><span class="muted">The first load after a server restart can take up to a minute.</span></span></div>`;
+  } else {
+    const sum = sumOf(BX.chip);
+    body = (err ? `<div class="bx-stale" role="status">${esc(err)} Showing the numbers loaded earlier. <button class="btn btn-sm" data-retry>Try again</button></div>` : '') +
+      (sum ? `<p class="bx-sentence">${bxSentence(sum)}</p>${bxCards(sum)}${bxTable(d)}${bxFoot(sum)}` : `<div class="muted" style="padding:14px 0">No numbers for ${esc(bxLabel(BX.chip))} yet.</div>`);
+  }
+  host.className = 'panel rxp bx';
+  host.innerHTML = `<div class="bx-head"><h2>Buyer campaigns: who we contacted, and who replied</h2><div class="bx-toggle" role="group" aria-label="Period">${BX_PERIODS.map(o => `<button data-period="${o[0]}" class="${p === o[0] ? 'on' : ''}" aria-pressed="${p === o[0]}">${o[1]}</button>`).join('')}</div><div class="grow"></div>` +
+    `<span class="muted" role="status">${busy && d ? '<span class="bv-spin bx-mini"></span>Updating...' : ''}</span></div>` +
+    `<div class="rx-filters"><div class="rx-grp"><span class="muted">Mandate</span><span>${chip('allLive')}${bvCodes().map(chip).join('')}</span></div><span class="muted">Chip counts are connection requests in this period.</span></div>` + body;
+  clearInterval(BX.timer);
+  if (!d && busy) BX.timer = setInterval(() => { const el = host.querySelector('.bxSecs'); if (el) el.textContent = Math.round((Date.now() - BX.since[BX.period]) / 1000) + ' s'; }, 1000);
+}
+$('rxBuyers').addEventListener('click', e => {
+  const b = e.target.closest('button'), th = e.target.closest('th[data-k]'), co = e.target.closest('tr.co');
+  if (b) {
+    const x = b.dataset;
+    if (x.period) { if (BX.period !== x.period) { BX.period = x.period; BX.all = false; bxLoad(); } return; }
+    if (x.chip) { BX.chip = x.chip; BX.all = false; }
+    else if (x.tab) { BX.tab = x.tab; BX.all = false; }
+    else if (x.rep) { BX.rep = x.rep; BX.all = false; }
+    else if ('more' in x) BX.all = !BX.all;
+    else if ('retry' in x) return bxLoad(true);
+    return bxDraw();
+  }
+  if (th) { const k = th.dataset.k; BX.sort = [k, BX.sort[0] === k ? -BX.sort[1] : (k === 'name' ? 1 : -1)]; return bxDraw(); }
+  if (co) { BX.open[co.dataset.co] = !BX.open[co.dataset.co]; bxDraw(); }
+});
+$('rxBuyers').addEventListener('keydown', e => { const co = e.target.closest('tr.co'); if (co && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); BX.open[co.dataset.co] = !BX.open[co.dataset.co]; bxDraw(); } });
+/* demo only: sample people counted by the same rules, in the shape the server returns */
+function bxDemo(period) {
+  const names = ['Prairie Ridge Hydrovac','Cypress Steel Works','Northgate Electric','Badlands Environmental','Foothills Pipe & Tank','Red Willow Roustabout','Lakeshore Mechanical','Summit Coatings','Tallgrass Fabrication','Ironbridge Welding','Clearwater Disposal','Westmark Controls','Highline Safety','Maple Hollow Drilling','Borealis Remediation','Granite Peak Contracting','Eastfork Vacuum','Silverline Rentals','Copperhead Tank Lines','Wolf Creek Services','Anvil Machining','Pinecrest Industrial','Redstone Pumps','Harbour Light Environmental','Blackwater Hauling','Twin Rivers Electric','Northern Spur Fabrication','Oakridge Site Services','Keystone Plumbing Group','Aurora Mechanical','Bow Valley Services','Crestline Roofing','Dominion Pipe Works','Evergreen Drain and Sewer','Frontier Piping','Glacier Heating'];
+  const fn = ['Alex','Brooke','Chris','Dana','Eli','Farah','Gus','Hana','Ian','Jo','Kai','Lena'], ln = ['Nolan','Tran','Weir','Herman','Pruitt','Osei','Lund','Baird','Kerr','Moreau','Singh','Archer'];
+  let seed = 11; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const DAY = 864e5, noon = new Date(); noon.setHours(12, 0, 0, 0); const now = noon.getTime(), day = ms => ymd(new Date(ms));
+  const slots = bvCodes().length ? bvCodes() : ['S1', 'S2', 'S3'];
+  const people = [];
+  names.forEach((co, ci) => {
+    const k = ci % slots.length, slot = slots[k], source = k === 0 ? 'salesforge' : k === 2 || ci % 2 ? 'instantly' : 'salesforge';
+    for (let i = 0, n = 1 + Math.floor(rnd() * 3); i < n; i++) {
+      const start = now - Math.floor(rnd() * (k === 0 ? 75 : 35)) * DAY;
+      let reply = null, auto = null;
+      if (rnd() < 0.2) reply = start + Math.floor(rnd() * 14) * DAY;
+      else if (rnd() < 0.08) auto = start;
+      if (reply > now) reply = null;
+      const sends = [0, 3, 8].map(o => start + o * DAY).filter(t => t <= now && (!reply || t <= reply));
+      const name = fn[Math.floor(rnd() * 12)] + ' ' + ln[Math.floor(rnd() * 12)];
+      people.push({ co, ci, slot, source, name, sends, reply, auto, request: source === 'salesforge' && rnd() < 0.5 ? start : null });
+    }
+  });
+  const scope = (code, from, to) => {
+    const inW = t => !!t && day(t) >= from && day(t) <= to;
+    const rows = people.filter(x => code === 'allLive' || x.slot === code).map(x => {
+      const win = x.sends.filter(inW), last = x.sends[x.sends.length - 1];
+      return { x, win, contacted: win.length > 0, inWin: inW(x.reply), rated: inW(x.reply) && inW(last), auto: inW(x.auto), request: inW(x.request) };
+    });
+    const count = list => new Set(list.map(r => r.x.ci)).size;
+    const c = rows.filter(r => r.contacted), rep = rows.filter(r => r.inWin), rated = rep.filter(r => r.rated);
+    const src = s => { const a = c.filter(r => r.x.source === s); return { companiesContacted: count(a), peopleContacted: a.length, messagesSent: a.reduce((n, r) => n + r.win.length, 0), repliesFromWindow: rated.filter(r => r.x.source === s).length }; };
+    const m = { from, to, companiesContacted: count(c), peopleContacted: c.length, messagesSent: c.reduce((n, r) => n + r.win.length, 0), messagesWithoutEmail: 0, connectionRequests: rows.filter(r => r.request).length,
+      people: { repliesInWindow: rep.length, fromWindow: rated.length, fromEarlier: rep.length - rated.length, autoReplyOnly: rows.filter(r => r.auto && !r.inWin).length, rate: c.length ? rated.length / c.length : null },
+      companies: { fromWindow: count(rated), fromEarlier: count(rep) - count(rated), rate: count(c) ? count(rated) / count(c) : null },
+      bySource: { salesforge: src('salesforge'), instantly: src('instantly') } };
+    const row = (r, group) => ({ group, kind: 'buyer', slots: [r.x.slot], name: r.x.name, email: '', company: r.x.co, companyId: 'c' + r.x.ci, stepsInWindow: r.win.length, replied: group === 'contacted' && r.rated, earlierReply: r.inWin && !r.rated,
+      repliedAt: r.x.reply ? new Date(r.x.reply).toISOString() : null, replyStep: r.x.sends.length, autoReply: r.auto, autoReplyAt: r.auto ? new Date(r.x.auto).toISOString() : null, ooo: r.auto && !r.inWin, lastStepAt: r.x.sends.length ? new Date(r.x.sends[r.x.sends.length - 1]).toISOString() : null });
+    return { m, contacted: c.map(r => row(r, 'contacted')), late: rows.filter(r => (r.inWin && !r.rated) || (!r.contacted && !r.inWin && r.auto)).map(r => row(r, 'late')) };
+  };
+  const to = day(now), out = { rules: 'v2', summary: {}, bySlot: {}, contacted: [], late: [] };
+  ['allLive', ...slots].forEach(code => {
+    const starts = people.filter(x => (code === 'allLive' || x.slot === code) && x.sends.length).map(x => x.sends[0]), first = starts.length ? day(Math.min(...starts)) : null;
+    const all = scope(code, first || to, to), win = period === 'all' ? all : scope(code, day(now - (Number(period) - 1) * DAY), to);
+    out.summary[code] = { mandateFrom: first, period: win.m, allTime: all.m };
+    if (code === 'allLive') { out.contacted = win.contacted; out.late = win.late; } else out.bySlot[code] = { contacted: win.contacted, late: win.late };
+  });
+  return out;
 }
 
 /* ================= TABS ================= */
