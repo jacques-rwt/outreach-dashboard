@@ -682,7 +682,7 @@ select.nan{color:var(--nan);border-color:var(--nan);border-style:dashed}
         </div>
         <div class="or">
           <div class="stats">
-            <div><div class="k">Sent, incl. connection requests</div><div class="v" id="st1">0</div><div class="s" id="st1s"></div></div>
+            <div><div class="k">Messages sent</div><div class="v" id="st1">0</div><div class="s" id="st1s"></div></div>
             <div><div class="k">People replied</div><div class="v hot" id="st2">0.0%</div><div class="s" id="st2s"></div></div>
           </div>
           <div class="row" style="flex-wrap:nowrap">
@@ -898,7 +898,7 @@ const SOURCE = { outbound_email: 'Outbound: email', outbound_linkedin: 'Outbound
 /* ================= STATE ================= */
 const S = {
   mode: 'demo', key: null,
-  daily: [], chartReplies: [], tableReplies: [], stages: [], deals: [],
+  daily: [], requests: 0, chartReplies: [], tableReplies: [], stages: [], deals: [],
   selectedDay: null, leadSel: null, proSel: null, pendingLong: null, pendingReconnect: null,
   contactOpts: null,   /* contact status options from GET /dashboard/options: [{ value, label, selectable }] */
   timer: null
@@ -1058,10 +1058,11 @@ async function api(path, opts = {}) {
   return r.json();
 }
 const API = {
-  daily: (f, t) => S.mode === 'demo' ? DEMO.daily(f, t) : api(`/dashboard/daily?from=${f}&to=${t}`).then(d => d.days || []),
+  /* rules=v2: the same send and reply rules as the Buyers panel. Connection requests come separately (connectionRequests). */
+  daily: (f, t) => S.mode === 'demo' ? DEMO.daily(f, t) : api(`/dashboard/daily?rules=v2&from=${f}&to=${t}`).then(d => d.days || []),
   /* GET /dashboard/visits?from&to -> { days: [{ date, emailDirect, social, searchAi, other }] } (new visitor sessions by source) */
   visits: (f, t) => S.mode === 'demo' ? DEMO.visits(f, t) : api(`/dashboard/visits?from=${f}&to=${t}`).then(d => d.days || []),
-  replies: (f, t) => S.mode === 'demo' ? DEMO.replies(f, t) : api(`/dashboard/replies?from=${f}&to=${t}&split=1`).then(d => d.replies || []),
+  replies: (f, t) => S.mode === 'demo' ? DEMO.replies(f, t) : api(`/dashboard/replies?rules=v2&from=${f}&to=${t}&split=1`).then(d => d.replies || []),
   pipeline: () => S.mode === 'demo' ? DEMO.pipeline() : api('/dashboard/pipeline'),
   prospects: () => S.mode === 'demo' ? DEMO.prospects() : api('/dashboard/prospects?include=all').then(d => d.prospects || []),
   setStatus: (id, status, reconnectAt) => S.mode === 'demo' ? DEMO.setStatus(id, status, reconnectAt) : api(`/dashboard/contacts/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify({ status, reconnectAt }) }),
@@ -1191,7 +1192,7 @@ const DEMO = (() => {
       const e = demoEmail(date);
       const em = weekend ? 0 : e, li = weekend ? 0 : 55 + h % 45;
       /* demo only: part of each day's sends are buyer campaigns */
-      return { date, emailSent: em, linkedinSent: li, buyerEmailSent: Math.round(em * (0.15 + (h % 7) / 40)), buyerLinkedinSent: Math.round(li * (0.1 + (h % 5) / 30)) };
+      return { date, emailSent: em, linkedinSent: li, buyerEmailSent: Math.round(em * (0.15 + (h % 7) / 40)), buyerLinkedinSent: Math.round(li * (0.1 + (h % 5) / 30)), connectionRequests: Math.round(li * 0.6) };
     }),
     visits: (from, to) => dayList(from, to).map(date => {
       const wd = new Date(date + 'T00:00:00').getDay(), weekend = wd === 0 || wd === 6;
@@ -1401,7 +1402,7 @@ function drawSummary() {
   const sent = S.daily.reduce((a, d) => a + d.emailSent + d.linkedinSent, 0), bs = S.daily.reduce((a, d) => a + buyerSends(d), 0);
   const n = all.filter(r => !r.ooo).length;
   $('st1').textContent = sent.toLocaleString();
-  $('st1s').textContent = `${bs.toLocaleString()} buyer campaigns`;
+  $('st1s').textContent = `${bs.toLocaleString()} buyer campaigns. ${S.requests.toLocaleString()} connection ${S.requests === 1 ? 'request' : 'requests'} not counted.`;
   rxApplyStat();
   const parts = [...TALLY_ORDER.filter(k => counts[k]), ...Object.keys(counts).filter(k => !TALLY_ORDER.includes(k))].map(k => [k, counts[k]]);
   const tot = parts.reduce((a, p) => a + p[1], 0);
@@ -2702,6 +2703,7 @@ async function loadChart() {
   const { from, to } = rangeFor($('range').value);
   const [daily, replies, visits] = await Promise.all([API.daily(from, to), API.replies(from, to), Promise.resolve().then(() => API.visits(from, to)).catch(() => null)]);
   S.visits = visits;
+  S.requests = daily.reduce((a, d) => a + (d.connectionRequests || 0), 0);
   const byDate = Object.fromEntries(daily.map(d => [d.date, d]));
   /* Days with no sends (weekends) are left out so the curve stays smooth. Replies that land on those days
      are shown on the next sending day (the day panel says so). */
