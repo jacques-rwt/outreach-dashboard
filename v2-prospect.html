@@ -1062,12 +1062,33 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error('Server error ' + r.status);
   return r.json();
 }
+/* The server takes at most 400 days in one request, so a longer range (All time) is asked for in pieces and joined.
+   One piece at a time: each one reads HubSpot. If any piece fails, the whole load fails: never a partial list. */
+const MAX_RANGE_DAYS = 400;
+function rangePieces(from, to) {
+  const out = [];
+  for (let f = from; f <= to;) {
+    const start = new Date(f + 'T00:00:00'), last = ymd(addDays(start, MAX_RANGE_DAYS - 1));
+    out.push([f, last < to ? last : to]);
+    f = ymd(addDays(start, MAX_RANGE_DAYS));
+  }
+  return out;
+}
+async function repliesFor(from, to) {
+  const pieces = rangePieces(from, to), rows = [];
+  for (const [f, t] of pieces) rows.push(...((await api(`/dashboard/replies?rules=v2&from=${f}&to=${t}&split=1`)).replies || []));
+  if (pieces.length < 2) return rows;
+  /* As in a single request: a person's auto-reply is listed only when the range holds no real reply from them (BD and buyer apart). */
+  const who = r => (r.buyerSlot ? 'buyer|' : 'bd|') + r.email;
+  const real = new Set(rows.filter(r => !r.ooo).map(who));
+  return rows.filter(r => !r.ooo || !real.has(who(r))).sort((a, b) => a.repliedAt.localeCompare(b.repliedAt));
+}
 const API = {
   /* rules=v2: the same send and reply rules as the Buyers panel. Connection requests come separately (connectionRequests). */
   daily: (f, t) => S.mode === 'demo' ? DEMO.daily(f, t) : api(`/dashboard/daily?rules=v2&from=${f}&to=${t}`).then(d => d.days || []),
   /* GET /dashboard/visits?from&to -> { days: [{ date, emailDirect, social, searchAi, other }] } (new visitor sessions by source) */
   visits: (f, t) => S.mode === 'demo' ? DEMO.visits(f, t) : api(`/dashboard/visits?from=${f}&to=${t}`).then(d => d.days || []),
-  replies: (f, t) => S.mode === 'demo' ? DEMO.replies(f, t) : api(`/dashboard/replies?rules=v2&from=${f}&to=${t}&split=1`).then(d => d.replies || []),
+  replies: (f, t) => S.mode === 'demo' ? DEMO.replies(f, t) : repliesFor(f, t),
   pipeline: () => S.mode === 'demo' ? DEMO.pipeline() : api('/dashboard/pipeline'),
   prospects: () => S.mode === 'demo' ? DEMO.prospects() : api('/dashboard/prospects?include=all').then(d => d.prospects || []),
   setStatus: (id, status, reconnectAt) => S.mode === 'demo' ? DEMO.setStatus(id, status, reconnectAt) : api(`/dashboard/contacts/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify({ status, reconnectAt }) }),
@@ -2745,9 +2766,17 @@ async function loadChart(switching) {
     if (seq === CH.seq) paintChart(from, to, v);
   } catch (e) { if (seq === CH.seq && switching && !prior) chartWait('Not loaded'); throw e; }
 }
-async function loadTable() {
-  const { from, to } = rangeFor($('fTime').value);
-  S.tableReplies = await API.replies(from, to);
+let tableSeq = 0;
+/* A slower answer for an earlier choice of period is dropped, so the table never shows one period's leads as another's. */
+async function loadTable(switching) {
+  const { from, to } = rangeFor($('fTime').value), seq = ++tableSeq;
+  const say = text => { $('leadBody').innerHTML = `<tr><td colspan="9" class="empty">${text}</td></tr>`; $('leadTitle').textContent = 'Leads generated'; $('leadChips').innerHTML = ''; };
+  if (switching) say('Loading...');
+  let rows;
+  try { rows = await API.replies(from, to); }
+  catch (e) { if (seq !== tableSeq) return; if (switching) { S.tableReplies = []; say('Not loaded. Choose the period again or press Refresh.'); } throw e; }
+  if (seq !== tableSeq) return;
+  S.tableReplies = rows;
   fillSeqFilter(); drawLeads(); drawHomeHead(); drawHomeQueue();
 }
 async function loadPipeline() {
@@ -3303,7 +3332,7 @@ document.querySelectorAll('#mode button').forEach(b => b.addEventListener('click
 setMode(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
 $('refreshBtn').addEventListener('click', () => { refreshAll().then(() => warmUp(true)); if (!$('paneBuyers').classList.contains('pane-off')) bvLoadAll(); });
 $('range').addEventListener('change', () => { S.selectedDay = null; loadChart(true).catch(e => toast(e.message, true)); rxLoad(); });
-$('fTime').addEventListener('change', () => loadTable().catch(e => toast(e.message, true)));
+$('fTime').addEventListener('change', () => loadTable(true).catch(e => toast(e.message, true)));
 ['fQ', 'fCh', 'fSeq'].forEach(id => $(id).addEventListener(id === 'fQ' ? 'input' : 'change', drawLeads));
 $('csvBtn').addEventListener('click', exportCSV);
 autoLogin();
