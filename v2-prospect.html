@@ -221,6 +221,8 @@ td select{height:28px;font-size:12px}
 .bv-pick .muted{overflow-wrap:anywhere}
 .bv-sum{font-size:12px;line-height:1.7;overflow-wrap:anywhere}
 .bv-reach b{color:var(--text);font-weight:600}
+.bv-r{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:5px;font-size:11px;color:var(--text3);white-space:normal}
+#bvReach{align-items:center}#bvReach:empty{display:none}
 .bv-count{background:none;border:none;padding:0;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .bv-edit{display:flex;flex-direction:column;gap:8px}
 .bv-edit input{width:100%;height:36px}
@@ -581,6 +583,7 @@ select.nan{color:var(--nan);border-color:var(--nan);border-style:dashed}
       <button type="button" data-m="light"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Light</button>
     </div>
     <div class="foot" id="updated"></div>
+    <div class="foot" id="warmNote" role="status"></div>
     <button class="nav" id="logoutBtn">Log out</button>
   </aside>
 
@@ -786,6 +789,7 @@ select.nan{color:var(--nan);border-color:var(--nan);border-style:dashed}
       </div>
       <div class="bv-subline" id="bvSub" hidden><span class="muted" id="bvAsOf"></span><span class="muted" id="bvGaps"></span></div>
       <div class="bv-msg" id="bvMsg" hidden></div>
+      <div class="chips" id="bvReach"></div>
       <div class="chips" id="bvChips"></div>
       <div class="bv-bar" id="bvBar" hidden></div>
       <div class="tbl-wrap">
@@ -1931,7 +1935,7 @@ function exportCSV() {
 const BV_PAGE = 100, BV_BULK_MAX = 100;
 const BV = { opened: false, slot: 'S1', opts: null, writeEnabled: false, writeKnown: false,
   names: {}, persisted: true, note: '', lists: { S1: null, S2: null, S3: null },
-  q: '', sel: {}, shown: BV_PAGE, checked: new Set(), saving: new Set(),
+  q: '', sel: {}, reach: {}, shown: BV_PAGE, checked: new Set(), saving: new Set(),
   editing: null, draft: '', renameErr: '', renameBusy: false, bulkStatus: '', bulkBusy: false, tick: null,
   retry: {}, retryMs: 10000 };   /* retry: slot -> timer while the server says it is still loading Salesforge */
 /* The server shows a blank slot status (nothing sent yet) as Not Contacted and says so with statusBlank; the page keeps that display. */
@@ -2046,7 +2050,8 @@ function bvSlotSummary(code) {
 function bvFiltered() {
   const L = bvList(); if (!L || L.state !== 'ready') return [];
   const q = BV.q.trim().toLowerCase(), sel = bvSel(BV.slot);
-  return L.buyers.filter(b => (bvShownByChips(sel, b) || b._pin) && bvMatchesQ(b, q));
+  const m = bvReachMap(BV.slot), f = m ? BV.reach[BV.slot] : '';
+  return L.buyers.filter(b => ((bvShownByChips(sel, b) && (!f || bvReachIs(f, m.get(String(b.companyId))))) || b._pin) && bvMatchesQ(b, q));
 }
 /** Bulk and select-all act only on rows that are shown: drop any ticked row a new filter hid. */
 function bvPrune() { const vis = new Set(bvFiltered().map(b => b.companyId)); [...BV.checked].forEach(id => { if (!vis.has(id)) BV.checked.delete(id); }); }
@@ -2189,7 +2194,7 @@ function bvRowHtml(b) {
   const id = esc(b.companyId);
   return `<tr data-id="${id}" class="${BV.checked.has(b.companyId) ? 'sel' : ''}${busy ? ' saving' : ''}">
     <td><input type="checkbox" data-act="chk" aria-label="Select ${esc(b.name)}"${BV.checked.has(b.companyId) ? ' checked' : ''}${BV.writeEnabled && !BV.bulkBusy ? '' : ' disabled'}></td>
-    <td><div class="nm">${esc(b.name || '(no name)')}</div>${b.domain ? `<div class="muted">${esc(b.domain)}</div>` : ''}${b._flag ? `<div class="bv-flag">${esc(b._flag)}</div>` : ''}${hiddenAfter ? '<div class="bv-flag">Hidden by filter after reload</div>' : ''}</td>
+    <td><div class="nm">${esc(b.name || '(no name)')}</div>${b.domain ? `<div class="muted">${esc(b.domain)}</div>` : ''}<div class="bv-r" data-co="${id}">${bvReachLine(b.companyId)}</div>${b._flag ? `<div class="bv-flag">${esc(b._flag)}</div>` : ''}${hiddenAfter ? '<div class="bv-flag">Hidden by filter after reload</div>' : ''}</td>
     <td>${contact}</td>
     <td><select data-f="status" data-tone="${bvTone(v('status'))}" aria-label="Slot status for ${esc(b.name)}"${dis}>${stOpts}</select></td>
     <td><select data-f="furthest" aria-label="Furthest stage for ${esc(b.name)}"${dis}>${fuOpts}</select></td>
@@ -2199,6 +2204,7 @@ function bvRowHtml(b) {
 }
 function bvDrawRows() {
   const L = bvList(), body = $('bvBody');
+  bvDrawReach();
   if (!L || L.state === 'loading') {
     body.innerHTML = `<tr><td colspan="8"><div class="bv-load"><span class="bv-spin"></span>Loading ${BV.slot} buyers from HubSpot... <b id="bvElapsed">${L ? Math.round((performance.now() - L.t0) / 1000) : 0} s</b></div></td></tr>`;
   } else if (L.state === 'sfloading') {
@@ -2440,7 +2446,7 @@ $('bvCards').addEventListener('click', e => {
     if (!BV.lists[code] || BV.lists[code].state === 'error') bvLoadSlot(code); else bvDrawAll();
   }
   if (b.dataset.act === 'sumfilter') {   /* a status count on a card: show that slot, only that status */
-    BV.sel[code] = new Set([b.dataset.status]); BV.slot = code; BV.checked.clear(); BV.bulkStatus = ''; BV.shown = BV_PAGE;
+    BV.sel[code] = new Set([b.dataset.status]); BV.reach[code] = ''; BV.slot = code; BV.checked.clear(); BV.bulkStatus = ''; BV.shown = BV_PAGE;
     if (!BV.lists[code] || BV.lists[code].state === 'error') bvLoadSlot(code); else bvDrawAll();
   }
   if (b.dataset.act === 'name-edit') { BV.editing = code; BV.draft = bvNameOf(code); BV.renameErr = ''; bvDrawCards(); const i = $('bvName'); if (i) { i.focus(); i.select(); } }
@@ -2701,9 +2707,20 @@ $('paneHome').addEventListener('click', e => {
 $('hAddPro').addEventListener('click', apOpen);
 
 /* ================= LOADING ================= */
-async function loadChart() {
-  const { from, to } = rangeFor($('range').value);
-  const [daily, replies, visits] = await Promise.all([API.daily(from, to), API.replies(from, to), Promise.resolve().then(() => API.visits(from, to)).catch(() => null)]);
+/* Chart data per window. A window already on hand is painted at once when the range is changed, then fetched again. */
+const CH = { cache: {}, busy: {}, seq: 0 };
+function chartFetch(from, to, join) {
+  const key = from + '|' + to;
+  if (join && CH.busy[key]) return CH.busy[key];
+  const job = Promise.all([API.daily(from, to), API.replies(from, to), Promise.resolve().then(() => API.visits(from, to)).catch(() => null)])
+    .then(([daily, replies, visits]) => { const v = { t: Date.now(), daily, replies, visits }; if (CH.busy[key] === job) CH.cache[key] = v; return v; })
+    .finally(() => { if (CH.busy[key] === job) delete CH.busy[key]; });
+  CH.busy[key] = job;
+  return job;
+}
+function chartWait(text) { $('st1').textContent = text ? 'n/a' : '...'; $('st1s').textContent = $('actInfo').textContent = text || 'Loading...'; $('scols').style.opacity = text ? '' : '.35'; }
+function paintChart(from, to, { daily, replies, visits }) {
+  $('scols').style.opacity = '';
   S.visits = visits;
   S.requests = daily.reduce((a, d) => a + (d.connectionRequests || 0), 0);
   const byDate = Object.fromEntries(daily.map(d => [d.date, d]));
@@ -2719,6 +2736,15 @@ async function loadChart() {
   }
   drawSummary(); drawChart(); drawDay();
 }
+async function loadChart(switching) {
+  const { from, to } = rangeFor($('range').value), seq = ++CH.seq, prior = switching ? CH.cache[from + '|' + to] : null;
+  if (prior) paintChart(from, to, prior); else if (switching) chartWait();
+  if (prior && Date.now() - prior.t < 60000) return;
+  try {
+    const v = await chartFetch(from, to, switching);
+    if (seq === CH.seq) paintChart(from, to, v);
+  } catch (e) { if (seq === CH.seq && switching && !prior) chartWait('Not loaded'); throw e; }
+}
 async function loadTable() {
   const { from, to } = rangeFor($('fTime').value);
   S.tableReplies = await API.replies(from, to);
@@ -2729,11 +2755,34 @@ async function loadPipeline() {
   S.stages = (p.stages || []).map(s => ({ ...s, id: String(s.id) })).sort((a, b) => a.order - b.order);
   S.deals = deals; drawProspects();
 }
-async function reloadReplies() { await Promise.all([loadChart(), loadTable()]); }
+async function reloadReplies() { CH.cache = {}; CH.busy = {}; await Promise.all([loadChart(), loadTable()]); warmSoon(); }
+/* After the page is up, the other usual ranges are loaded in the background, one at a time, so changing range is instant.
+   The Buyers "All time" answer comes first: the company list needs it. */
+const WARM_RANGES = ['7', '30', '90'];
+const WARM = { seq: 0, timer: null };
+async function warmUp(force) {
+  const run = ++WARM.seq, t0 = performance.now(), note = $('warmNote');
+  note.textContent = 'Loading 7, 30 and 90 day views...'; note.title = '';
+  let failed = false;
+  await bxLoad(false, 'all');
+  for (const n of WARM_RANGES) {
+    if (run !== WARM.seq) return;
+    const { from, to } = rangeFor(n), hit = CH.cache[from + '|' + to], jobs = [rxFetch(from, to, false)];
+    if (force || !hit || Date.now() - hit.t >= 60000) jobs.push(chartFetch(from, to, true));
+    if (n === '7') jobs.push(bxLoad(force, n));
+    const done = await Promise.allSettled(jobs);
+    failed = failed || done.some(x => x.status === 'rejected');
+  }
+  if (run !== WARM.seq) return;
+  failed = failed || !!(BX.err.all || BX.err['7']);
+  note.textContent = failed ? 'Some ranges were not preloaded.' : '7, 30 and 90 days ready';
+  note.title = 'Preloaded in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s';
+}
+const warmSoon = () => { clearTimeout(WARM.timer); WARM.timer = setTimeout(() => warmUp(false), 5000); };
 async function refreshAll() {
   $('refreshBtn').disabled = true;
   try {
-    rxLoad(true); bxLoad(true);
+    rxLoad(true); bxLoad(true); if (BX.period !== 'all') bxLoad(true, 'all');
     await Promise.all([loadChart(), loadTable(), loadPipeline(), loadOptions()]);
     drawSummary(); drawDay(); drawLeads();   /* labels may have come from the options route */
     $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -2778,7 +2827,7 @@ function start() {
   $('homeDemo').style.display = S.mode === 'demo' ? 'block' : 'none';
   showTab(location.hash === '#spintax' ? 'spintax' : location.hash === '#buyers' ? 'buyers' : location.hash === '#outreach' ? 'outreach' : 'home');
   if (!RX.panels.length) rxInit();
-  refreshAll();
+  refreshAll().then(() => warmUp(false));
   if (CONFIG.autoRefreshMinutes > 0) S.timer = setInterval(refreshAll, CONFIG.autoRefreshMinutes * 60000);
 }
 function logout() { saved.clear(); S.key = null; clearInterval(S.timer); location.reload(); }
@@ -2789,6 +2838,8 @@ function logout() { saved.clear(); S.key = null; clearInterval(S.timer); locatio
    replies to earlier outreach are shown but never in a rate.
    GET /dashboard/reach?rules=v2&from&to -> { rules, range, summary: { all, bd, allLive: { period } }, contacted: [row], late: [row] } */
 const RX = { cache: {}, panels: [], stat: null, busy: false, err: '', seq: 0, retry: null };
+const REACH_BUSY = {};
+function reachGet(q) { return REACH_BUSY[q] || (REACH_BUSY[q] = apiRaw('/dashboard/reach?rules=v2&' + q).finally(() => { delete REACH_BUSY[q]; })); }
 const RX_CAMPS = [['all', 'All', 'all'], ['bd', 'Outreach', 'bd'], ['buyer', 'Buyers', 'allLive']];   /* [button, label, summary scope] */
 async function rxFetch(from, to, force) {
   const key = from + '|' + to, hit = RX.cache[key];
@@ -2796,7 +2847,7 @@ async function rxFetch(from, to, force) {
   let d;
   if (S.mode === 'demo') { await new Promise(r => setTimeout(r, 200)); d = rxDemo(from, to); }
   else {
-    const r = await apiRaw(`/dashboard/reach?rules=v2&from=${from}&to=${to}`);
+    const r = await reachGet(`from=${from}&to=${to}`);
     if (r.status === 503) throw Object.assign(new Error('The server is still loading its data. Trying again in 15 seconds.'), { retry: true });
     if (r.status !== 200) throw new Error('Could not load the reply numbers (server error ' + r.status + ').');
     if (!r.body || r.body.rules !== 'v2') throw new Error('The server does not have the new counting yet.');
@@ -2926,14 +2977,13 @@ async function rxLoad(force) {
   const { from, to } = rangeFor($('range').value), seq = ++RX.seq;
   const same = () => RX.panels.every(p => p.data && p.data.range.from === from && p.data.range.to === to);
   clearTimeout(RX.retry); RX.busy = true; RX.err = '';
-  if (!same()) RX.stat = null;
+  if (!same()) { const hit = RX.cache[from + '|' + to]; RX.stat = hit ? rxStat(hit.d) : null; if (hit) RX.panels.forEach(p => { p.data = hit.d; }); }
   RX.panels.forEach(p => p.draw()); rxApplyStat();
   try {
     const d = await rxFetch(from, to, force);
     if (seq !== RX.seq) return;
-    const m = d.summary.all.period;
     RX.panels.forEach(p => { p.data = d; });
-    RX.stat = [bxPct(m.people.rate), `${bxNum(m.people.fromWindow)} of ${bxNum(m.peopleContacted)} contacted`];
+    RX.stat = rxStat(d);
   } catch (e) {
     if (seq !== RX.seq) return;
     RX.err = e.message === 'Failed to fetch' ? "Can't reach the server." : e.message;
@@ -2942,6 +2992,7 @@ async function rxLoad(force) {
   }
   RX.busy = false; RX.panels.forEach(p => p.draw()); rxApplyStat();
 }
+function rxStat(d) { const m = d.summary.all.period; return [bxPct(m.people.rate), `${bxNum(m.people.fromWindow)} of ${bxNum(m.peopleContacted)} contacted`]; }
 function rxApplyStat() { const a = $('st2'), b = $('st2s'); if (!a) return; a.textContent = RX.stat ? RX.stat[0] : '...'; b.textContent = RX.stat ? RX.stat[1] : (RX.busy ? 'Updating...' : ''); }
 function rxInit() {
   rxMake($('rxHome'), { title: 'Who we contacted, and who replied', defCamp: 'all' });
@@ -2952,42 +3003,93 @@ function rxInit() {
 /* One rule, worked out on the server (rules=v2). Headline numbers are the server's summary; the table is built from its rows.
    GET /dashboard/reach?rules=v2&from&to  (last 7 or 30 days)   |   ?rules=v2&period=all  (each mandate from its first send)
    -> { rules:'v2', range, summary:{ S1,S2,S3,allLive: { mandateFrom, period, allTime } }, contacted:[row], late:[row], bySlot:{ S1:{contacted,late} } } */
-const BX = { period: '30', chip: 'allLive', rep: 'all', tab: 'main', open: {}, all: false, sort: ['replied', -1], cache: {}, busy: {}, err: {}, since: {}, timer: null, retry: null };
+const BX = { period: '30', chip: 'allLive', rep: 'all', tab: 'main', open: {}, all: false, sort: ['replied', -1], cache: {}, busy: {}, err: {}, since: {}, timer: null, retry: {} };
 const BX_PERIODS = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['all', 'All time']];
 const BX_FILTERS = [['all', 'All replies'], ['real', 'Real replies'], ['auto', 'Auto-replies']];
 const BX_TOP = 8;
 async function bxFetch(period) {
   if (S.mode === 'demo') { await new Promise(r => setTimeout(r, 350)); return bxDemo(period); }
   const r = rangeFor(period === 'all' ? '30' : period);
-  const res = await apiRaw('/dashboard/reach?rules=v2&' + (period === 'all' ? 'period=all' : `from=${r.from}&to=${r.to}`));
+  const res = await reachGet(period === 'all' ? 'period=all' : `from=${r.from}&to=${r.to}`);
   if (res.status === 503) throw Object.assign(new Error('The server is still loading its data. Trying again in 15 seconds.'), { retry: true });
   if (res.status !== 200) throw new Error('Could not load the buyer numbers (server error ' + res.status + ').');
   if (!res.body || res.body.rules !== 'v2') throw new Error('The server does not have the new counting yet.');
   return res.body;
 }
 /** Load the shown period. What is already on screen stays there while it is fetched again. */
-async function bxLoad(force) {
-  const p = BX.period, hit = BX.cache[p];
+async function bxLoad(force, p = BX.period) {
+  const hit = BX.cache[p];
   if (BX.busy[p] || (!force && hit && Date.now() - hit.t < 60000)) return bxDraw();
-  BX.busy[p] = true; BX.since[p] = Date.now(); delete BX.err[p]; clearTimeout(BX.retry);
+  BX.busy[p] = true; BX.since[p] = Date.now(); delete BX.err[p]; clearTimeout(BX.retry[p]);
   bxDraw();
   try { BX.cache[p] = { t: Date.now(), d: await bxFetch(p) }; }
   catch (e) {
     BX.err[p] = e.message === 'Failed to fetch' ? "Can't reach the server." : e.message;
-    if (e.retry) BX.retry = setTimeout(() => bxLoad(true), 15000);
+    if (e.retry) BX.retry[p] = setTimeout(() => bxLoad(true, p), 15000);
   }
   BX.busy[p] = false; bxDraw(); bvFillReach();
 }
 /* The mandate cards (Home and Buyers) show each slot's companies contacted and replied for all time, from the same answer
    as the panel. The newest answer on hand is used: every period carries the all time numbers. */
 function bvReachHtml(code) {
-  const hit = Object.values(BX.cache).sort((a, b) => b.t - a.t)[0], s = hit && hit.d.summary[code];
+  const hit = BX.cache.all || Object.values(BX.cache).sort((a, b) => b.t - a.t)[0], s = hit && hit.d.summary[code];
   if (!s) return `<span class="muted">${Object.keys(BX.err).length ? 'Contacted and replied: not loaded' : 'Loading contacted and replied...'}</span>`;
   const a = s.allTime;
   if (!a.from) return '<span class="muted">Nothing sent yet</span>';
   return `<span><b>${bxNum(a.companiesContacted)}</b> companies contacted · <b>${bxNum(a.companies.fromWindow)}</b> replied <span class="muted">(all time)</span></span>`;
 }
-function bvFillReach() { document.querySelectorAll('[data-reach]').forEach(el => { el.innerHTML = bvReachHtml(el.dataset.reach); }); }
+function bvFillReach() {
+  document.querySelectorAll('[data-reach]').forEach(el => { el.innerHTML = bvReachHtml(el.dataset.reach); });
+  /* the list's lines are filled in place, so a note being typed keeps its cursor */
+  document.querySelectorAll('#bvBody .bv-r').forEach(el => { el.innerHTML = bvReachLine(el.dataset.co); });
+  bvDrawReach();
+  if (BV.reach[BV.slot] && !$('bvBody').contains(document.activeElement)) bvDrawRows();
+}
+/* The company list's reach line and filter, all time, from the same answer as the cards and the panel. Not shown in demo
+   data, whose sample companies do not match the sample list. */
+const BV_REACH = [['', 'All'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['none', 'No message yet']];
+const bvReachMemo = { d: null, by: {} };
+function bvReachMap(code) {
+  const hit = BX.cache.all; if (S.mode === 'demo' || !hit) return null;
+  if (bvReachMemo.d !== hit.d) { bvReachMemo.d = hit.d; bvReachMemo.by = {}; }
+  if (bvReachMemo.by[code]) return bvReachMemo.by[code];
+  const slot = hit.d.bySlot && hit.d.bySlot[code]; if (!slot) return null;
+  const m = bvReachMemo.by[code] = new Map();
+  [...slot.contacted, ...slot.late].forEach(r => {
+    const k = String(r.companyId), x = m.get(k) || { contacted: 0, replied: 0, earlier: 0, auto: 0, messages: 0 };
+    if (r.group === 'contacted') { x.contacted++; x.messages += r.stepsInWindow; }
+    if (r.replied) x.replied++;
+    if (r.earlierReply) x.earlier++;
+    if (r.autoReply) x.auto++;
+    m.set(k, x);
+  });
+  return m;
+}
+const bvReachIs = (f, x) => !f || (f === 'replied' ? !!(x && x.replied) : f === 'contacted' ? !!(x && x.contacted) : !(x && x.contacted));
+function bvReachLine(companyId) {
+  const m = bvReachMap(BV.slot); if (!m) return '';
+  const x = m.get(String(companyId));
+  if (!x) return '<span class="rx-pill">No message yet</span>';
+  if (!x.contacted) return x.earlier ? '<span class="rx-pill">Replied, no message on record</span>' : '<span class="rx-pill">No message yet</span>';
+  return bxStatus(x.replied, x.earlier, x.auto) + `<span>${x.replied} of ${bxS(x.contacted, 'person', 'people')} replied · ${bxS(x.messages, 'message')}</span>`;
+}
+function bvDrawReach() {
+  const el = $('bvReach'), L = bvList();
+  if (S.mode === 'demo' || !L || L.state !== 'ready') { el.innerHTML = ''; return; }
+  const m = bvReachMap(BV.slot);
+  if (!m) { el.innerHTML = BX.err.all ? '<span class="muted">Contacted and replied could not be loaded.</span><button class="btn btn-sm" data-reach-retry>Try again</button>' : '<span class="bv-spin bx-mini"></span><span class="muted">Loading contacted and replied...</span>'; return; }
+  const q = BV.q.trim().toLowerCase(), rows = L.buyers.filter(b => bvMatchesQ(b, q)), on = BV.reach[BV.slot] || '';
+  const s = BX.cache.all.d.summary[BV.slot], listed = new Set(L.buyers.map(b => String(b.companyId)));
+  const outside = s ? s.allTime.companiesContacted - [...m].filter(([k, x]) => x.contacted && listed.has(k)).length : 0;
+  el.innerHTML = '<span class="muted">Contacted and replied, all time</span>' + BV_REACH.map(([k, label]) => `<button class="chip${on === k ? ' on' : ''}" data-f="${k}" aria-pressed="${on === k}">${label}<span class="c">${rows.filter(b => bvReachIs(k, m.get(String(b.companyId)))).length}</span></button>`).join('')
+    + (outside > 0 ? `<span class="muted">${bxS(outside, 'contacted company', 'contacted companies')} not in this list.</span>` : '');
+}
+/* Picking one shows every status, so the rows shown match the count on the button. */
+$('bvReach').addEventListener('click', e => {
+  if (e.target.closest('[data-reach-retry]')) return bxLoad(true, 'all');
+  const c = e.target.closest('.chip'); if (!c) return;
+  BV.reach[BV.slot] = c.dataset.f; BV.sel[BV.slot] = new Set(['*', ...bvOpts().status.map(o => o.value)]); bvRefilter();
+});
 /** A mandate card was picked: show that slot. The chips themselves are never moved by a redraw. */
 function bxPick(code) { if (bvCodes().includes(code)) { BX.chip = code; BX.all = false; bxDraw(); } }
 const bxNum = n => Number(n || 0).toLocaleString('en-US');
@@ -3199,8 +3301,8 @@ function setMode(m) {
 }
 document.querySelectorAll('#mode button').forEach(b => b.addEventListener('click', () => { setMode(b.dataset.m); try { localStorage.setItem('rwt_outreach_theme', b.dataset.m); } catch {} }));
 setMode(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
-$('refreshBtn').addEventListener('click', () => { refreshAll(); if (!$('paneBuyers').classList.contains('pane-off')) bvLoadAll(); });
-$('range').addEventListener('change', () => { S.selectedDay = null; loadChart().catch(e => toast(e.message, true)); rxLoad(); });
+$('refreshBtn').addEventListener('click', () => { refreshAll().then(() => warmUp(true)); if (!$('paneBuyers').classList.contains('pane-off')) bvLoadAll(); });
+$('range').addEventListener('change', () => { S.selectedDay = null; loadChart(true).catch(e => toast(e.message, true)); rxLoad(); });
 $('fTime').addEventListener('change', () => loadTable().catch(e => toast(e.message, true)));
 ['fQ', 'fCh', 'fSeq'].forEach(id => $(id).addEventListener(id === 'fQ' ? 'input' : 'change', drawLeads));
 $('csvBtn').addEventListener('click', exportCSV);
