@@ -745,7 +745,7 @@ select.nan{color:var(--nan);border-color:var(--nan);border-style:dashed}
           <option value="linkedin">LinkedIn</option>
         </select>
         <select id="fSeq" aria-label="Sequence filter"><option value="all">All sequences</option></select>
-        <button class="btn" id="csvBtn">Export CSV</button>
+        <button class="btn" id="csvBtn" disabled>Export CSV</button>
       </div>
       <div class="chips" id="leadChips"></div>
       <div class="bv-bar" id="leadBar" hidden></div>
@@ -903,7 +903,7 @@ const SOURCE = { outbound_email: 'Outbound: email', outbound_linkedin: 'Outbound
 /* ================= STATE ================= */
 const S = {
   mode: 'demo', key: null,
-  daily: [], requests: 0, chartReplies: [], tableReplies: [], stages: [], deals: [],
+  daily: [], requests: 0, chartReplies: [], tableReplies: [], leadsState: 'loading', stages: [], deals: [],
   selectedDay: null, leadSel: null, proSel: null, pendingLong: null, pendingReconnect: null,
   contactOpts: null,   /* contact status options from GET /dashboard/options: [{ value, label, selectable }] */
   timer: null
@@ -1847,8 +1847,17 @@ async function lbApply() {
   } else toast(`Saved to HubSpot: ${ok} lead${ok === 1 ? '' : 's'} set to ${label}`);
   drawSummary(); drawDay(); drawLeads();
 }
+/* While the chosen period's list is on its way, or could not be loaded, the table holds only that message: no rows from
+   another period, whatever redraws it, and nothing to export or select. */
+const LEADS_MSG = { loading: 'Loading...', failed: 'Not loaded. Press Refresh or choose another period.' };
 function drawLeads() {
   if (!S.leadSel) S.leadSel = defaultLeadSel();
+  $('csvBtn').disabled = !!S.leadsState;
+  if (S.leadsState) {
+    $('leadTitle').textContent = 'Leads generated'; $('leadChips').innerHTML = '';
+    $('leadBody').innerHTML = `<tr><td colspan="9" class="empty">${LEADS_MSG[S.leadsState]}</td></tr>`;
+    return lbSync([]);
+  }
   const all = leadRows(), counts = {};
   all.forEach(r => { const k = statusKey(r); counts[k] = (counts[k] || 0) + 1; });
   $('leadChips').innerHTML = presetsHtml(LEAD_PRESETS) + LEAD_ORDER.filter(k => counts[k] || S.leadSel.has(k) && ['unlabeled', 'interested', 'not_now', 'prospect'].includes(k))
@@ -1940,6 +1949,7 @@ function fillSeqFilter() {
   $('fSeq').value = [...$('fSeq').options].some(o => o.value === cur) ? cur : 'all';
 }
 function exportCSV() {
+  if (S.leadsState) return;
   const rows = leadRows().filter(r => S.leadSel.has(statusKey(r)));
   const head = ['Replied', 'Name', 'Company', 'Sequence', 'Channel', 'Status'];
   const body = rows.map(r => [localDay(r.repliedAt), r.name, r.company, r.sequenceName, r.channel, labelOf(statusKey(r))]);
@@ -2770,13 +2780,15 @@ let tableSeq = 0;
 /* A slower answer for an earlier choice of period is dropped, so the table never shows one period's leads as another's. */
 async function loadTable(switching) {
   const { from, to } = rangeFor($('fTime').value), seq = ++tableSeq;
-  const say = text => { $('leadBody').innerHTML = `<tr><td colspan="9" class="empty">${text}</td></tr>`; $('leadTitle').textContent = 'Leads generated'; $('leadChips').innerHTML = ''; };
-  if (switching) say('Loading...');
+  /* A new period, or a Refresh while there is no list for this one yet: show that it is loading, and if it fails, that it did.
+     A Refresh of a list already on screen leaves it there, also if it fails. */
+  const pending = switching || !!S.leadsState;
+  if (pending) { S.leadsState = 'loading'; drawLeads(); }
   let rows;
   try { rows = await API.replies(from, to); }
-  catch (e) { if (seq !== tableSeq) return; if (switching) { S.tableReplies = []; say('Not loaded. Choose the period again or press Refresh.'); } throw e; }
+  catch (e) { if (seq !== tableSeq) return; if (pending) { S.leadsState = 'failed'; drawLeads(); } throw e; }
   if (seq !== tableSeq) return;
-  S.tableReplies = rows;
+  S.tableReplies = rows; S.leadsState = '';
   fillSeqFilter(); drawLeads(); drawHomeHead(); drawHomeQueue();
 }
 async function loadPipeline() {
