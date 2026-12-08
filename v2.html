@@ -235,6 +235,7 @@ td select{height:28px;font-size:12px}
 .bv-tbl input[type=checkbox]{width:16px;height:16px;padding:0;margin-top:8px}
 .bv-tbl .nm{overflow-wrap:anywhere}
 .bv-flag{font-size:11px;color:#854F0B;margin-top:2px}
+.bv-group td{padding-top:18px;font-size:12px;border-bottom:2px solid currentColor}
 .bv-ch{display:inline-flex;align-items:center;gap:5px;vertical-align:middle}
 .bv-ic{width:14px;height:14px;flex:none}
 .bv-lt{white-space:nowrap}
@@ -546,6 +547,7 @@ select.nan{color:var(--nan);border-color:var(--nan);border-style:dashed}
 .rxMain tr.sub td{background:var(--surface2);color:var(--text2);font-size:12px}
 .rx-pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;border:1px solid var(--line2);color:var(--text2);white-space:nowrap}
 .rx-pill.eng{background:rgba(0,190,214,.14);border-color:rgba(0,190,214,.55);color:#4fd8ea}
+.rx-pill.warn{border-color:rgba(249,116,0,.6);color:#ffab5e;background:rgba(249,116,0,.12)}
 .rx-pill.buy{border-color:#4a5575;color:#9fb0d8}
 </style>
 </head>
@@ -775,7 +777,7 @@ select.nan{color:var(--nan);border-color:var(--nan);border-style:dashed}
     <div class="tbl-head">
       <h2 style="font-size:18px;margin-right:auto">Buyers</h2>
       <span class="muted">One place to run each sell-side mandate. Changes save straight to HubSpot.</span>
-      <button class="btn" id="bvAddBtn" hidden>Add buyer to slot</button>
+      <button class="btn" id="bvAddBtn">Add buyer to slot</button>
     </div>
 
     <div class="bv-cards" id="bvCards" role="group" aria-label="Slots"></div>
@@ -833,7 +835,7 @@ select.nan{color:var(--nan);border-color:var(--nan);border-style:dashed}
       <h2 id="abTitle">Add buyer to slot</h2>
       <button class="btn btn-sm" id="abClose" aria-label="Close">Close</button>
     </div>
-    <div class="muted">Existing HubSpot companies only. Search by company name.</div>
+    <div class="muted">For buyers you handle outside the campaigns. Existing HubSpot companies only. Search by company name.</div>
     <input type="search" id="abQ" placeholder="Type at least 2 characters" autocomplete="off" aria-label="Search HubSpot companies">
     <div class="ap-msg" id="abMsg"></div>
     <div class="ap-list" id="abList"></div>
@@ -942,7 +944,11 @@ function statusKey(r) {
   if (UNLABELED_RAW.includes(raw)) return 'unlabeled';
   return STATUS[raw] ? raw : 'unlabeled';
 }
-const labelOf = k => k === 'ooo' ? 'Out of office' : STATUS[k].label;
+const labelOf = k => k === 'ooo' ? 'Auto-reply' : STATUS[k].label;
+/* An auto-reply is either "away" (out of office) or "gone" (retired or left: that contact needs replacing). */
+const autoLabel = kind => kind === 'gone' ? 'Auto-reply: gone' : kind === 'away' ? 'Auto-reply: away' : 'Auto-reply';
+const autoPill = kind => `<span class="rx-pill${kind === 'gone' ? ' warn' : ''}"${kind === 'gone' ? ' title="Retired or left the company. Find a new contact."' : ''}>${autoLabel(kind)}</span>`;
+const autoOf = list => list.some(x => x.autoReply && x.autoKind === 'gone') ? 'gone' : list.some(x => x.autoReply) ? 'away' : '';
 const groupOf = r => { const k = statusKey(r); return k === 'ooo' ? 'none' : STATUS[k].group; };
 const isLead = r => !r.ooo && r.wasLead === true;
 /* Buyer campaigns are sequences named S1, S2 or S3 plus a space. The server tags those rows with buyerSlot; a row without it is a BD row. */
@@ -1076,7 +1082,7 @@ function rangePieces(from, to) {
 }
 async function repliesFor(from, to) {
   const pieces = rangePieces(from, to), rows = [];
-  for (const [f, t] of pieces) rows.push(...((await api(`/dashboard/replies?rules=v2&from=${f}&to=${t}&split=1`)).replies || []));
+  for (const [f, t] of pieces) rows.push(...((await api(`/dashboard/replies?rules=v2&auto=1&from=${f}&to=${t}&split=1`)).replies || []));
   if (pieces.length < 2) return rows;
   /* As in a single request: a person's auto-reply is listed only when the range holds no real reply from them (BD and buyer apart). */
   const who = r => (r.buyerSlot ? 'buyer|' : 'bd|') + r.email;
@@ -1381,7 +1387,7 @@ const DONUT_GROUPS = [
   { name: 'Prospect', color: '#E8501F', keys: ['prospect', 'proposal_sent'] },
   { name: 'No Action Needed', color: 'var(--nan)', keys: ['no_action_needed'] },
   { name: 'Closed out', color: 'var(--dg-closed)', keys: ['not_interested', 'not_a_fit', 'wrong_contact', 'went_cold', 'opted_out', 'previous_prospect'], rest: true },
-  { name: 'Out of office', color: '#B2B2B2', keys: ['ooo'] }
+  { name: 'Auto-reply', color: '#B2B2B2', keys: ['ooo'] }
 ];
 const DONUT_SIZE = { donut: [112, 80], donut2: [120, 86] }, DONUT_GAP = 2, DONUT_MIN = 3;   /* px of arc along the middle of the ring */
 /** Slice lengths in px for counts around a ring of length C: a fixed DONUT_GAP after every slice, any slice that would be
@@ -1450,7 +1456,7 @@ function drawDay() {
     <div class="dr">
       <span class="dot${isBuyer(r) ? ' hollow' : ''}" style="${isBuyer(r) ? 'border-color:' + dotColor(r) : 'background:' + (r.ooo ? 'var(--line2)' : dotColor(r))}"></span>
       <div style="min-width:0;flex:1"><div class="nm">${esc(r.name)}</div><div class="co">${esc(r.company)}</div></div>
-      ${isBuyer(r) ? `<span class="tag buy">Buyer ${esc(r.buyerSlot)}</span>` : ''}<span class="tag">${labelOf(statusKey(r))}</span>${chatIcon(r)}
+      ${isBuyer(r) ? `<span class="tag buy">Buyer ${esc(r.buyerSlot)}</span>` : ''}<span class="tag">${r.ooo ? autoLabel(r.autoKind) : labelOf(statusKey(r))}</span>${chatIcon(r)}
     </div>`).join('') : '<div class="muted">No replies this day.</div>';
 }
 
@@ -1974,12 +1980,13 @@ const BV_BLANK_SHOWS = 'not_contacted';
 const CHANNEL = { email: 'Email', linkedin: 'LinkedIn', both: 'Email and LinkedIn' };
 /* Fixed display order. The names always come from the options route; these lists only say which comes first, and which
    statuses are on by default ("active"). A status HubSpot adds later is listed after these, off by default. */
-const BV_ACTIVE = ['replied', 'teaser_sent_awaiting_reply', 'in_process'];
+const BV_ACTIVE = ['replied', 'teaser_sent_awaiting_reply', 'nda_sent', 'nda_signed', 'in VDR', 'IN VDR', 'eoi_submitted', 'management_meeting', 'loi', 'in_process'];   /* "in VDR" is spelled differently on S2 */
 const BV_CHIP_ORDER = [...BV_ACTIVE, 'contacted_no_reply', 'not_contacted', 'went_quiet', 'soft_pass_retry', 'passed_do_not_retry', 'exclude'];
 const BV_SUMMARY_ORDER = [...BV_ACTIVE, 'went_quiet', 'soft_pass_retry', 'passed_do_not_retry', 'contacted_no_reply'];
 /* Status colour by HubSpot internal value (Buyers tab only). Any teaser_sent* value is teal; blank counts as not_contacted; unknown = neutral. */
 const BV_STATUS_TONE = {
   replied: 'teal', teaser_sent_awaiting_reply: 'teal', in_process: 'teal',
+  nda_sent: 'teal', nda_signed: 'teal', 'in VDR': 'teal', 'IN VDR': 'teal', eoi_submitted: 'teal', management_meeting: 'teal', loi: 'teal',
   contacted_no_reply: 'silver', not_contacted: 'silver',
   went_quiet: 'orange', soft_pass_retry: 'orange',
   passed_do_not_retry: 'deep', exclude: 'dark'
@@ -1987,7 +1994,7 @@ const BV_STATUS_TONE = {
 const bvTone = v => !v ? 'silver' : BV_STATUS_TONE[v] || (String(v).startsWith('teaser_sent') ? 'teal' : '');
 const BV_NOTE_MAX = 2000;
 const BV_TICK = '<svg class="bv-tick" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>';
-const BV_STAGE_ORDER = ['teaser sent', 'nda', 'data room', 'eoi submitted', 'management meeting', 'loi'];   /* matched on HubSpot's label */
+const BV_STAGE_ORDER = ['teaser sent', 'nda', 'nda sent', 'nda signed', 'data room', 'eoi submitted', 'management meeting', 'loi'];   /* matched on HubSpot's label */
 const BV_IC = {
   email: '<svg class="bv-ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
   linkedin: '<svg class="bv-ic" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.34V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>'
@@ -2009,7 +2016,7 @@ const BAPI = {
   options: () => bcall(() => DEMO_BV.options(), '/dashboard/options'),
   mandates: () => bcall(() => DEMO_BV.mandates(), '/dashboard/mandates'),
   setMandate: (slot, name) => bcall(() => DEMO_BV.setMandate(slot, name), `/dashboard/mandates/${encodeURIComponent(slot)}`, jbody('PATCH', { name })),
-  list: slot => bcall(() => DEMO_BV.list(slot), `/dashboard/buyers?slot=${encodeURIComponent(slot)}`),
+  list: slot => bcall(() => DEMO_BV.list(slot), `/dashboard/buyers?auto=1&slot=${encodeURIComponent(slot)}`),
   update: (id, o) => bcall(() => DEMO_BV.update(id, o), `/dashboard/buyers/${encodeURIComponent(id)}`, jbody('PATCH', o)),
   bulk: o => bcall(() => DEMO_BV.bulk(o), '/dashboard/buyers/bulk', jbody('POST', o)),
   search: q => bcall(() => DEMO_BV.search(q), `/dashboard/companies/search?q=${encodeURIComponent(q)}`),
@@ -2077,12 +2084,18 @@ function bvSlotSummary(code) {
   const stages = bvOrdered(o.furthest, BV_STAGE_ORDER, x => bvNorm(x.label)).map(x => ({ label: x.label, n: byStage[x.value] || 0 })).filter(x => x.n);
   return { total: L.buyers.length, active: L.buyers.filter(b => BV_ACTIVE.includes(b.status)).length, statuses, stages };
 }
-/** The rows the table shows: the chips and the search box. A row edited on this page stays (b._pin) until the next reload. */
+/** The rows on screen: the chips and the search box, plus rows edited on this page (b._pin), which stay until the next reload. */
 function bvFiltered() {
   const L = bvList(); if (!L || L.state !== 'ready') return [];
   const q = BV.q.trim().toLowerCase(), sel = bvSel(BV.slot);
   const m = bvReachMap(BV.slot), f = m ? BV.reach[BV.slot] : '';
-  return L.buyers.filter(b => ((bvShownByChips(sel, b) && (!f || bvReachIs(f, m.get(String(b.companyId))))) || b._pin) && bvMatchesQ(b, q));
+  return L.buyers.filter(b => ((bvShownByChips(sel, b) && (!f || bvReachIs(f, m.get(String(b.companyId)), b))) || b._pin) && bvMatchesQ(b, q));
+}
+/** An edited row that no longer matches the chips or the reach filter: drawn in the "Just updated" group at the bottom. */
+function bvMoved(b) {
+  if (!b._pin) return false;
+  const m = bvReachMap(BV.slot), f = m ? BV.reach[BV.slot] : '';
+  return !(bvShownByChips(bvSel(BV.slot), b) && (!f || bvReachIs(f, m.get(String(b.companyId)), b)));
 }
 /** Bulk and select-all act only on rows that are shown: drop any ticked row a new filter hid. */
 function bvPrune() { const vis = new Set(bvFiltered().map(b => b.companyId)); [...BV.checked].forEach(id => { if (!vis.has(id)) BV.checked.delete(id); }); }
@@ -2177,8 +2190,8 @@ function bvDrawHead() {
   $('bvTitle').textContent = BV.slot + (name ? ' · ' + name : '');
   let meta = '', asOf = '', gaps = '', gapsTitle = '';
   if (L && L.state === 'ready') {
-    const n = bvFiltered().length;
-    meta = n + ' shown of ' + L.buyers.length + ' enrolled. Loaded in ' + (L.ms / 1000).toFixed(1) + ' s.'
+    const rows = bvFiltered(), moved = rows.filter(bvMoved).length;
+    meta = (rows.length - moved) + ' shown of ' + L.buyers.length + ' enrolled' + (moved ? ', plus ' + moved + ' just updated' : '') + '. Loaded in ' + (L.ms / 1000).toFixed(1) + ' s.'
       + (L.touchesReady ? '' : ' Last touch dates are still loading on the server: press Refresh in a minute.');
     if (L.builtAt) asOf = 'Salesforge data as of ' + new Date(L.builtAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     const g = L.gaps || {}, bits = [], why = [];
@@ -2214,20 +2227,21 @@ function bvRowHtml(b) {
   const v = f => (b._pend && f in b._pend) ? b._pend[f] : b[f];
   const grey = (cur, list) => cur && !list.some(x => x.value === cur) ? `<option value="${esc(cur)}" selected disabled>${esc(cur)}</option>` : '';
   const stOpts = grey(v('status'), o.status) + o.status.map(x => `<option value="${esc(x.value)}"${x.value === v('status') ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+  /* Reset: offered when there is something to clear. It empties the status and the furthest stage, never the notes. */
+  const reset = !b.statusBlank || b.furthest || v('status') === '' ? `<option value=""${v('status') === '' ? ' selected' : ''}>Reset (clear status and stage)</option>` : '';
   const fuOpts = `<option value=""${v('furthest') === '' ? ' selected' : ''}>Not set</option>` + grey(v('furthest'), o.furthest)
     + o.furthest.map(x => `<option value="${esc(x.value)}"${x.value === v('furthest') ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
-  const sel = bvSel(BV.slot), hiddenAfter = b._pin && !bvShownByChips(sel, b);
   const contact = b.contact ? `<div class="nm">${esc(b.contact.name || b.contact.email || '(no name)')}</div>${CHANNEL[b.channel] ? '' : '<div class="muted">No sends yet</div>'}` : '<span class="muted">No contact</span>';
   const touch = b.lastTouchAt
     ? `<span class="bv-lt" title="${esc((CHANNEL[b.channel] ? CHANNEL[b.channel] + ', last sent ' : 'Last sent ') + bvFullDate(b.lastTouchAt))}">${esc(fmtIso(b.lastTouchAt))} ${bvChanIcons(b.channel, false)}</span>`
     : `<span class="muted">${L && L.touchesReady ? 'No touches' : 'Loading'}</span>`;
   const hs = b.hubspotUrl && S.mode !== 'demo' ? `<a class="hs" target="_blank" rel="noopener" href="${esc(b.hubspotUrl)}" title="Open company in HubSpot">HS</a>` : '';
   const id = esc(b.companyId);
-  return `<tr data-id="${id}" class="${BV.checked.has(b.companyId) ? 'sel' : ''}${busy ? ' saving' : ''}">
+  return `<tr data-id="${id}" class="${BV.checked.has(b.companyId) ? 'sel' : ''}${busy ? ' saving' : ''}${bvMoved(b) ? ' bv-moved' : ''}">
     <td><input type="checkbox" data-act="chk" aria-label="Select ${esc(b.name)}"${BV.checked.has(b.companyId) ? ' checked' : ''}${BV.writeEnabled && !BV.bulkBusy ? '' : ' disabled'}></td>
-    <td><div class="nm">${esc(b.name || '(no name)')}</div>${b.domain ? `<div class="muted">${esc(b.domain)}</div>` : ''}<div class="bv-r" data-co="${id}">${bvReachLine(b.companyId)}</div>${b._flag ? `<div class="bv-flag">${esc(b._flag)}</div>` : ''}${hiddenAfter ? '<div class="bv-flag">Hidden by filter after reload</div>' : ''}</td>
+    <td><div class="nm">${esc(b.name || '(no name)')}</div>${b.domain ? `<div class="muted">${esc(b.domain)}</div>` : ''}<div class="bv-r" data-co="${id}">${bvReachLine(b.companyId)}</div>${b._flag ? `<div class="bv-flag">${esc(b._flag)}</div>` : ''}</td>
     <td>${contact}</td>
-    <td><select data-f="status" data-tone="${bvTone(v('status'))}" aria-label="Slot status for ${esc(b.name)}"${dis}>${stOpts}</select></td>
+    <td><select data-f="status" data-tone="${bvTone(v('status'))}" aria-label="Slot status for ${esc(b.name)}"${dis}>${stOpts}${reset}</select></td>
     <td><select data-f="furthest" aria-label="Furthest stage for ${esc(b.name)}"${dis}>${fuOpts}</select></td>
     <td>${bvNotesCell(b, dis)}</td>
     <td>${touch}</td>
@@ -2245,21 +2259,31 @@ function bvDrawRows() {
   } else if (L.state === 'error') {
     body.innerHTML = `<tr><td colspan="8" class="empty">Could not load ${BV.slot}: ${esc(L.err)} <button class="btn btn-sm" data-act="retry">Try again</button></td></tr>`;
   } else {
-    const rows = bvFiltered();
-    body.innerHTML = rows.length
+    const all = bvFiltered(), rows = all.filter(b => !bvMoved(b)), moved = all.filter(bvMoved);
+    const main = rows.length
       ? rows.slice(0, BV.shown).map(bvRowHtml).join('') + (rows.length > BV.shown ? `<tr><td colspan="8" class="empty"><button class="btn" data-act="more">Show ${Math.min(BV_PAGE, rows.length - BV.shown)} more (${rows.length - BV.shown} not shown)</button></td></tr>` : '')
       : `<tr><td colspan="8" class="empty">${L.buyers.length ? 'No buyers match these filters (' + L.buyers.length + ' enrolled in ' + BV.slot + '). Try Show all.' : 'No companies are enrolled in a Salesforge sequence whose name starts with ' + BV.slot + ' yet.'}</td></tr>`;
+    /* Always drawn in full, after the "Show more" row, so a row you just edited never drops out of sight. */
+    body.innerHTML = main + (moved.length ? `<tr class="bv-group"><td colspan="8"><b>Just updated (${moved.length})</b> <span class="muted">No longer match your filter. They drop off at the next reload.</span></td></tr>` + moved.map(bvRowHtml).join('') : '');
   }
   bvSyncAll();
 }
 function bvSyncAll() {
-  const all = $('bvAll'), vis = bvFiltered();
+  const all = $('bvAll'), vis = bvFiltered().filter(b => !bvMoved(b));
   all.checked = vis.length > 0 && vis.every(b => BV.checked.has(b.companyId));
   all.disabled = !BV.writeEnabled || BV.bulkBusy || !vis.length;
 }
 function bvRedrawRow(b) {
   const tr = $('bvBody').querySelector(`tr[data-id="${CSS.escape(b.companyId)}"]`);
   if (tr) tr.outerHTML = bvRowHtml(b);
+}
+/** After an edit: redraw just the row, or the whole table when the row has to move between the list and "Just updated". */
+function bvPlaceRow(b) {
+  const tr = $('bvBody').querySelector(`tr[data-id="${CSS.escape(b.companyId)}"]`);
+  if (!tr || tr.classList.contains('bv-moved') === bvMoved(b)) return bvRedrawRow(b);
+  const a = document.activeElement, typing = a && a.classList.contains('bv-ninput') ? a.closest('tr[data-id]').dataset.id : null;
+  bvDrawRows();
+  if (typing) { const i = $('bvBody').querySelector(`tr[data-id="${CSS.escape(typing)}"] .bv-ninput`); if (i) i.focus(); }
 }
 function bvDrawBar() {
   const n = BV.checked.size, bar = $('bvBar');
@@ -2295,18 +2319,24 @@ function bvApply(b, v) {
 async function bvSave(id, field, value) {
   const code = BV.slot, L = BV.lists[code], b = L && L.buyers.find(x => x.companyId === id);
   if (!b || b[field] === value || BV.saving.has(id)) return;
-  BV.saving.add(id); b._flag = ''; b._pend = { [field]: value }; bvRedrawRow(b);
+  const reset = field === 'status' && value === '';
+  if (reset && b.furthest && !confirm('Reset ' + b.name + '? This clears the status and the furthest stage (' + bvLabel(bvOpts().furthest, b.furthest) + '). Notes are kept.')) return bvRedrawRow(b);
+  BV.saving.add(id); b._flag = ''; b._pend = reset ? { status: '', furthest: '' } : { [field]: value }; bvRedrawRow(b);
   try {
     /* A blank status was loaded as blank: say so (expected status ''), whatever field is edited. */
     const expected = { [field]: field === 'status' && b.statusBlank ? '' : b[field] };
     if (b.statusBlank && field !== 'status') expected.status = '';
-    const { status, body } = await BAPI.update(id, { slot: code, changes: { [field]: value }, expected });
+    if (reset) expected.furthest = b.furthest;
+    const { status, body } = await BAPI.update(id, { slot: code, changes: reset ? { status: '', furthest: '' } : { [field]: value }, expected });
+    if (status === 200 && reset && b.added && !b.contact) {   /* added by hand and nobody enrolled: Reset takes it off the list */
+      L.buyers = L.buyers.filter(x => x !== b); BV.saving.delete(id); BV.checked.delete(id); toast('Reset and taken off the ' + code + ' list'); bvDrawAll(); return;
+    }
     if (status === 200) { bvApply(b, body.values); b._pin = true; toast('Saved to HubSpot'); }
     else if (status === 409) bvStale(code, b, body);
     else toast('Not saved. ' + bvError(status, body), true);
   } catch (e) { toast('Not saved. ' + e.message, true); }
   BV.saving.delete(id); b._pend = null;
-  if (code === BV.slot) { bvRedrawRow(b); bvDrawCards(); bvDrawChips(); bvDrawHead(); }
+  if (code === BV.slot) { bvPlaceRow(b); bvDrawCards(); bvDrawChips(); bvDrawHead(); }
 }
 /* ---- add a note: a HubSpot timeline note plus a dated entry on top of the slot's notes field ---- */
 function bvToast(msg, kind) {
@@ -2333,7 +2363,7 @@ async function bvAddNote(id) {
     else bvToast('Not added. ' + bvError(status, body), 'bad');
   } catch (e) { bvToast('Not added. ' + e.message, 'bad'); }
   BV.saving.delete(id); b._adding = false;
-  if (code === BV.slot) { bvRedrawRow(b); bvDrawCards(); bvDrawChips(); bvDrawHead(); }
+  if (code === BV.slot) { bvPlaceRow(b); bvDrawCards(); bvDrawChips(); bvDrawHead(); }
 }
 function bvStale(code, b, body) {
   bvApply(b, body.current || {});   /* a blank status in HubSpot (the old "not in slot" answer) reloads the row the same way */
@@ -2367,7 +2397,7 @@ async function bvBulk() {
       for (const r of body.results || []) {
         const b = chunk.find(x => x.companyId === r.companyId); if (!b) continue;
         b._flag = '';
-        if (r.result === 'updated') { b.status = r.status; b.statusBlank = false; b._pin = true; t.updated++; }
+        if (r.result === 'updated') { b.status = r.status; b.statusBlank = false; if (r.furthest) b.furthest = r.furthest; b._pin = true; t.updated++; }
         else if (r.result === 'unchanged') t.unchanged++;
         else if (r.result === 'failed') t.failed++;      /* HubSpot accepted the batch but did not update this one */
         else t.skipped++;                                /* changed in HubSpot since this page loaded, or no longer found */
@@ -2432,32 +2462,43 @@ function abDraw() {
   }).join('');
   abDrawPick();
 }
+/* The status the company already has in the chosen slot ('' for none), and whether it is on that slot's list already. */
+const abHas = () => (AB.sel && AB.sel.slots && AB.sel.slots[AB.slot]) || '';
+const abListed = () => { const L = BV.lists[AB.slot]; return !!(AB.sel && L && L.buyers.some(b => String(b.companyId) === String(AB.sel.id))); };
+/* The chosen slot's list says whether the company is on it already, so it is loaded before Add is offered. */
+const abReady = () => (BV.lists[AB.slot] || {}).state === 'ready';
+function abNeedList() { const L = BV.lists[AB.slot]; if (!L || L.state === 'error') bvLoadSlot(AB.slot).then(abDrawPick); }
 function abDrawPick() {
   const c = AB.sel;
   if (!c) { $('abPick').innerHTML = ''; return; }
-  const off = !BV.writeEnabled || AB.busy, st = bvOpts(AB.slot).status;
+  const off = !BV.writeEnabled || AB.busy, st = bvOpts(AB.slot).status, listed = abListed();
   $('abPick').innerHTML = `<div class="ap-pick"><div><b>${esc(c.name || '(no name)')}</b>${c.domain ? ` <span class="muted">${esc(c.domain)}</span>` : ''}</div>
     <div class="row"><label class="muted" for="abSlot">Slot</label><select id="abSlot"${off ? ' disabled' : ''}>${bvCodes().map(s => `<option value="${s}"${s === AB.slot ? ' selected' : ''}>${s}${bvNameOf(s) ? ' · ' + esc(bvNameOf(s)) : ''}</option>`).join('')}</select>
     <label class="muted" for="abStatus">Starting status</label><select id="abStatus"${off ? ' disabled' : ''}>${st.map(o => `<option value="${esc(o.value)}"${o.value === AB.status ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
-    <button class="btn btn-go" data-act="ab-go"${off || !AB.status ? ' disabled' : ''}>${AB.busy ? 'Adding...' : 'Add to ' + AB.slot}</button></div>
+    <button class="btn btn-go" data-act="ab-go"${off || listed || !abReady() || !AB.status ? ' disabled' : ''}>${AB.busy ? 'Adding...' : 'Add to ' + AB.slot}</button></div>
     ${BV.writeEnabled ? '' : '<div class="ap-msg">Edits are switched off on the server</div>'}
     ${AB.err ? `<div class="ap-msg err">${esc(AB.err)}</div>` : ''}
-    <div class="muted">Sets the slot status on this existing company. Furthest stage and notes are left alone. Nothing is created.</div></div>`;
+    ${listed ? `<div class="ap-msg">Already on the ${AB.slot} list. Change its status there.</div>` : ''}
+    <div class="muted">Sets the slot status (and the furthest stage it implies), adds a "${esc(bvNameOf(AB.slot) || AB.slot)} | month | Added" line to Mandates Shown, and puts the company in the slot's HubSpot segment. Nothing is sent and nothing is created.</div></div>`;
 }
 async function abAdd() {
   const c = AB.sel; if (!c || AB.busy || !AB.status) return;
   AB.busy = true; AB.err = ''; abDrawPick();
   try {
-    const { status, body } = await BAPI.add({ slot: AB.slot, companyId: c.id, status: AB.status });
+    const { status, body } = await BAPI.add({ manual: true, slot: AB.slot, companyId: c.id, status: AB.status, expected: abHas() });
     if (status === 200) {
       const slot = AB.slot, opted = (body.warnings || []).includes('company_opted_out');
       abClose(); BV.slot = slot; BV.shown = BV_PAGE;
-      toast('Added to ' + slot + '.' + (opted ? ' Note: HubSpot marks this company as opted out.' : ''), opted);
+      const noSeg = (body.warnings || []).some(w => w.startsWith('segment')), lost = (body.warnings || []).includes('not_remembered');
+      toast('Added to ' + slot + '.' + (noSeg ? ' It is NOT in the HubSpot segment: add it there by hand.' : '') + (lost ? ' The list could not remember it.' : '') + (opted ? ' Note: HubSpot marks this company as opted out.' : ''), opted || noSeg || lost);
       bvLoadSlot(slot); return;
     }
     if (status === 409 && body.error === 'already_in_slot') {
       const cur = (body.current && body.current.status) || '';
       AB.err = body.message || `${c.name} is already in ${body.slot || AB.slot}${cur ? ' (status: ' + bvLabel(bvOpts(body.slot || AB.slot).status, cur) + ')' : ''}. Nothing was changed.`;
+    } else if (status === 409 && body.error === 'stale') {
+      c.slots = { ...c.slots, [AB.slot]: (body.current && body.current.status) || '' }; AB.status = abHas() || abStart(AB.slot);
+      AB.err = 'HubSpot has a different status for this company now. Nothing was changed. Check the status and add again.';
     } else AB.err = bvError(status, body);
   } catch (e) { AB.err = e.message; }
   AB.busy = false; abDrawPick();
@@ -2513,7 +2554,7 @@ $('bvBody').addEventListener('click', e => {
   if (b.dataset.act === 'more') { BV.shown += BV_PAGE; bvDrawRows(); }
 });
 $('bvAll').addEventListener('change', e => {
-  const vis = bvFiltered();
+  const vis = bvFiltered().filter(b => !bvMoved(b));   /* select-all leaves the "Just updated" rows alone */
   vis.forEach(b => e.target.checked ? BV.checked.add(b.companyId) : BV.checked.delete(b.companyId));
   bvDrawRows(); bvDrawBar();
 });
@@ -2543,12 +2584,12 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('abBg').
 $('abQ').addEventListener('input', () => { clearTimeout(AB.timer); AB.timer = setTimeout(abSearch, 350); });
 $('abList').addEventListener('click', e => {
   const b = e.target.closest('.ap-row'); if (!b || AB.busy) return;
-  AB.sel = AB.results.find(c => c.id === b.dataset.id) || null; AB.err = '';
+  AB.sel = AB.results.find(c => c.id === b.dataset.id) || null; AB.err = ''; AB.status = abHas() || abStart(AB.slot); abNeedList();
   if (!AB.status) AB.status = abStart(AB.slot);
   abDraw();
 });
 $('abPick').addEventListener('change', e => {
-  if (e.target.id === 'abSlot') { AB.slot = e.target.value; AB.status = abStart(AB.slot); AB.err = ''; abDrawPick(); }
+  if (e.target.id === 'abSlot') { AB.slot = e.target.value; AB.status = abHas() || abStart(AB.slot); AB.err = ''; abNeedList(); abDrawPick(); }
   if (e.target.id === 'abStatus') AB.status = e.target.value;
 });
 $('abPick').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.act === 'ab-go') abAdd(); });
@@ -2558,8 +2599,9 @@ const DEMO_BV = (() => {
   const wait = (v, ms = 700) => new Promise(r => setTimeout(() => r(v), ms));
   const opt = l => l.map(([value, label]) => ({ value, label }));
   const ST = [['not_contacted', 'Not Contacted'], ['contacted_no_reply', 'Contacted - No Reply'], ['replied', 'Replied'], ['teaser_sent_awaiting_reply', 'Teaser Sent - Awaiting Reply'],
+    ['nda_sent', 'NDA Sent'], ['nda_signed', 'NDA Signed'], ['eoi_submitted', 'EOI Submitted'], ['management_meeting', 'Management Meeting'], ['loi', 'LOI'],
     ['in_process', 'In Process'], ['went_quiet', 'Went Quiet'], ['soft_pass_retry', 'Soft Pass - Retry'], ['passed_do_not_retry', 'Passed - Do Not Retry'], ['exclude', 'Exclude']];
-  const FU = [['teaser_sent', 'Teaser Sent'], ['nda', 'NDA'], ['data_room', 'Data Room'], ['eoi_submitted', 'EOI Submitted'], ['management_meeting', 'Management Meeting'], ['loi', 'LOI']];
+  const FU = [['teaser_sent', 'Teaser Sent'], ['nda', 'NDA Sent'], ['nda_signed', 'NDA Signed'], ['data_room', 'Data Room'], ['eoi_submitted', 'EOI Submitted'], ['management_meeting', 'Management Meeting'], ['loi', 'LOI']];
   const CS = [['interested', 'Interested', 1], ['not_now', 'Reconnect Later', 1], ['prospect', 'Prospect', 1], ['went_cold', 'Went Cold', 1], ['wrong_contact', 'Wrong Contact', 1],
     ['not_interested', 'Not Interested', 1], ['not_a_fit', 'Not a Fit', 1], ['no_action_needed', 'No Action Needed', 1], ['in_sequence', 'In Sequence', 0], ['no_reply', 'No Reply', 0], ['bounced', 'bounced', 0],
     ['replied_unclassified', 'Replied (unclassified)', 0], ['opted_out', 'Opted Out', 0], ['client', 'Client', 0], ['previous_prospect', 'Previous Prospect', 0]];
@@ -2636,7 +2678,7 @@ const DEMO_BV = (() => {
     add: o => { const ex = [...db[o.slot]].find(b => b.companyId === o.companyId);
       if (ex) return wait({ status: 409, body: { error: 'already_in_slot', slot: o.slot, current: vals(ex) } }, 300);
       const c = extra.find(x => x.id === o.companyId) || Object.values(db).flat().find(b => b.companyId === o.companyId);
-      db[o.slot].push({ ...mk(Number(o.companyId) - 8000 + 100, o.status, '', '', null, null), companyId: o.companyId, name: c.name, domain: c.domain });
+      db[o.slot].push({ ...mk(Number(o.companyId) - 8000 + 100, o.status, '', '', null, null), companyId: o.companyId, name: c.name, domain: c.domain, contact: null, added: true });
       return wait({ status: 200, body: { ok: true, companyId: o.companyId, slot: o.slot, status: o.status, warnings: c.companyStatus === 'opted_out' ? ['company_opted_out'] : [] } }, 300); }
   };
 })();
@@ -2658,7 +2700,7 @@ function drawHomeHead() {
   const became = leads.filter(r => groupOf(r) === 'converted').length, won = leads.filter(r => statusKey(r) === 'client').length;
   const need = homeUnlabeled().length;
   $('hDate').textContent = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-  $('hBig').textContent = need === 0 ? 'No one needs you today' : need === 1 ? '1 person needs you today' : `${need.toLocaleString()} people need you today`;
+  $('hBig').textContent = need === 0 ? 'You are up to date' : need === 1 ? '1 person needs you today' : `${need.toLocaleString()} people need you today`;
   const step = (n, l, cls) => `<div class="${cls || ''}"><div class="n">${n.toLocaleString()}</div><div class="l">${l}</div></div>`;
   $('hFunnel').innerHTML = step(replied.length, 'Replied') + step(leads.length, 'Leads generated') + step(became, 'Became prospects', became ? '' : 'hot') + step(won, 'Won', won ? '' : 'zero');
 }
@@ -2880,7 +2922,7 @@ function logout() { saved.clear(); S.key = null; clearInterval(S.timer); locatio
    GET /dashboard/reach?rules=v2&from&to -> { rules, range, summary: { all, bd, allLive: { period } }, contacted: [row], late: [row] } */
 const RX = { cache: {}, panels: [], stat: null, busy: false, err: '', seq: 0, retry: null };
 const REACH_BUSY = {};
-function reachGet(q) { return REACH_BUSY[q] || (REACH_BUSY[q] = apiRaw('/dashboard/reach?rules=v2&' + q).finally(() => { delete REACH_BUSY[q]; })); }
+function reachGet(q) { return REACH_BUSY[q] || (REACH_BUSY[q] = apiRaw('/dashboard/reach?rules=v2&auto=1&' + q).finally(() => { delete REACH_BUSY[q]; })); }
 const RX_CAMPS = [['all', 'All', 'all'], ['bd', 'Outreach', 'bd'], ['buyer', 'Buyers', 'allLive']];   /* [button, label, summary scope] */
 async function rxFetch(from, to, force) {
   const key = from + '|' + to, hit = RX.cache[key];
@@ -2945,7 +2987,7 @@ function rxMerge(rows) {
     if (!x) return by.set(k, { ...r });
     x.stepsInWindow += r.stepsInWindow;
     if (r.replied && !x.replied) { x.replyStep = r.replyStep; x.repliedAt = r.repliedAt; }
-    x.replied = x.replied || r.replied; x.earlierReply = !x.replied && (x.earlierReply || r.earlierReply); x.autoReply = x.autoReply || r.autoReply;
+    x.replied = x.replied || r.replied; x.earlierReply = !x.replied && (x.earlierReply || r.earlierReply); x.autoReply = x.autoReply || r.autoReply; if (r.autoKind && x.autoKind !== 'gone') x.autoKind = r.autoKind;
     if (r.kind === 'buyer') x.kind = 'buyer';
   });
   return [...by.values()];
@@ -2988,10 +3030,10 @@ function rxMake(host, cfg) {
       (cos.length ? cos.map(c => {
         const open = P.open[c.key];
         let h = `<tr class="co" data-co="${esc(c.key)}"><td><b>${open ? '&#9662; ' : '&#9656; '}${esc(c.name)}</b>${c.buyer ? ' <span class="rx-pill buy">Buyer</span>' : ''}</td><td>${c.contacted}</td><td>${c.replied} of ${c.contacted}</td><td>${c.steps}</td><td>${bxStatus(c.replied, c.earlier, c.auto)}</td></tr>`;
-        if (open) h += c.list.map(x => `<tr class="sub"><td style="padding-left:26px">${esc(x.name || x.email)}</td><td></td><td>${x.replied ? 'After message ' + (x.replyStep || '?') + ' (' + bxDate(x.repliedAt) + ')' : x.earlierReply ? 'Earlier outreach (' + bxDate(x.repliedAt) + ')' : x.autoReply ? 'Auto-reply (' + bxDate(x.autoReplyAt) + ')' : '-'}</td><td>${x.stepsInWindow}</td><td>${bxStatus(x.replied, x.earlierReply, x.autoReply)}</td></tr>`).join('');
+        if (open) h += c.list.map(x => `<tr class="sub"><td style="padding-left:26px">${esc(x.name || x.email)}</td><td></td><td>${x.replied ? 'After message ' + (x.replyStep || '?') + ' (' + bxDate(x.repliedAt) + ')' : x.earlierReply ? 'Earlier outreach (' + bxDate(x.repliedAt) + ')' : x.autoReply ? autoLabel(x.autoKind) + ' (' + bxDate(x.autoReplyAt) + ')' : '-'}</td><td>${x.stepsInWindow}</td><td>${bxStatus(x.replied, x.earlierReply, x.autoReply)}</td></tr>`).join('');
         return h; }).join('') : `<tr><td colspan="5" class="muted" style="padding:14px 8px">${P.rep === 'all' ? 'Nobody was contacted in this window.' : 'No company matches this filter.'}</td></tr>`) + '</tbody></table></div>';
     const lateH = late.length ? '<div class="bx-wrap"><table><thead><tr><th>Contact</th><th>Company</th><th>Last message before the reply</th><th>Replied</th><th>Type</th></tr></thead><tbody>' +
-      late.map(r => `<tr><td>${esc(r.name || r.email)}</td><td>${esc(r.company)}</td><td>${r.ooo ? '-' : bxDate(r.lastStepAt) || 'none on record'}</td><td>${bxDate(r.ooo ? r.autoReplyAt : r.repliedAt)}</td><td><span class="rx-pill${r.ooo ? '' : ' eng'}">${r.ooo ? 'Auto-reply' : 'Real reply'}</span></td></tr>`).join('') + '</tbody></table></div>'
+      late.map(r => `<tr><td>${esc(r.name || r.email)}</td><td>${esc(r.company)}</td><td>${r.ooo ? '-' : bxDate(r.lastStepAt) || 'none on record'}</td><td>${bxDate(r.ooo ? r.autoReplyAt : r.repliedAt)}</td><td>${r.ooo ? autoPill(r.autoKind) : '<span class="rx-pill eng">Real reply</span>'}</td></tr>`).join('') + '</tbody></table></div>'
       : '<div class="muted rx-note">Nothing here for this period and filter.</div>';
     const sc0 = body.querySelector('.hscroll'), top0 = sc0 ? sc0.scrollTop : 0;
     body.style.minHeight = body.offsetHeight + 'px';
@@ -3077,7 +3119,15 @@ function bvReachHtml(code) {
   if (!s) return `<span class="muted">${Object.keys(BX.err).length ? 'Contacted and replied: not loaded' : 'Loading contacted and replied...'}</span>`;
   const a = s.allTime;
   if (!a.from) return '<span class="muted">Nothing sent yet</span>';
-  return `<span><b>${bxNum(a.companiesContacted)}</b> companies contacted · <b>${bxNum(a.companies.fromWindow)}</b> replied <span class="muted">(all time)</span></span>`;
+  return `<span><b>${bxNum(a.companiesContacted)}</b> companies contacted · <b>${bxNum(a.companies.fromWindow)}</b> replied${bvAutoCount(hit.d, code)} <span class="muted">(all time)</span></span>`;
+}
+/* Companies whose only answer is an automatic one. */
+function bvAutoCount(d, code) {
+  const slot = d.bySlot && d.bySlot[code]; if (!slot) return '';
+  const rows = [...slot.contacted, ...slot.late], key = r => String(r.companyId || r.company);
+  const real = new Set(rows.filter(r => r.replied || r.earlierReply).map(key));
+  const n = new Set(rows.filter(r => r.autoReply && !real.has(key(r))).map(key)).size;
+  return n ? ` · <b>${bxNum(n)}</b> auto-reply` : '';
 }
 function bvFillReach() {
   document.querySelectorAll('[data-reach]').forEach(el => { el.innerHTML = bvReachHtml(el.dataset.reach); });
@@ -3088,7 +3138,7 @@ function bvFillReach() {
 }
 /* The company list's reach line and filter, all time, from the same answer as the cards and the panel. Not shown in demo
    data, whose sample companies do not match the sample list. */
-const BV_REACH = [['', 'All'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['none', 'No message yet']];
+const BV_REACH = [['', 'All'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['auto', 'Auto-reply'], ['none', 'No message yet'], ['failed', 'Send failed']];
 const bvReachMemo = { d: null, by: {} };
 function bvReachMap(code) {
   const hit = BX.cache.all; if (S.mode === 'demo' || !hit) return null;
@@ -3097,22 +3147,32 @@ function bvReachMap(code) {
   const slot = hit.d.bySlot && hit.d.bySlot[code]; if (!slot) return null;
   const m = bvReachMemo.by[code] = new Map();
   [...slot.contacted, ...slot.late].forEach(r => {
-    const k = String(r.companyId), x = m.get(k) || { contacted: 0, replied: 0, earlier: 0, auto: 0, messages: 0 };
+    const k = String(r.companyId), x = m.get(k) || { contacted: 0, replied: 0, earlier: 0, auto: 0, gone: 0, messages: 0 };
     if (r.group === 'contacted') { x.contacted++; x.messages += r.stepsInWindow; }
     if (r.replied) x.replied++;
     if (r.earlierReply) x.earlier++;
     if (r.autoReply) x.auto++;
+    if (r.autoReply && r.autoKind === 'gone') x.gone++;
     m.set(k, x);
   });
   return m;
 }
-const bvReachIs = (f, x) => !f || (f === 'replied' ? !!(x && x.replied) : f === 'contacted' ? !!(x && x.contacted) : !(x && x.contacted));
+/* What the row's auto-reply and send failure come to: only when nobody there really replied, and nothing was sent. */
+const bvAutoKind = (x, b) => x && (x.replied || x.earlier) ? '' : x && x.gone || b && b.autoReply === 'gone' ? 'gone' : x && x.auto || b && b.autoReply ? 'away' : '';
+const bvFailed = (x, b) => !!(b && b.sendFailed && !(x && x.contacted));
+const bvReachIs = (f, x, b) => !f || (f === 'replied' ? !!(x && x.replied) : f === 'contacted' ? !!(x && x.contacted) : f === 'auto' ? !!bvAutoKind(x, b)
+  : f === 'failed' ? bvFailed(x, b) : !(x && x.contacted) && !bvFailed(x, b));
 function bvReachLine(companyId) {
   const m = bvReachMap(BV.slot); if (!m) return '';
-  const x = m.get(String(companyId));
-  if (!x) return '<span class="rx-pill">No message yet</span>';
-  if (!x.contacted) return x.earlier ? '<span class="rx-pill">Replied, no message on record</span>' : '<span class="rx-pill">No message yet</span>';
-  return bxStatus(x.replied, x.earlier, x.auto) + `<span>${x.replied} of ${bxS(x.contacted, 'person', 'people')} replied · ${bxS(x.messages, 'message')}</span>`;
+  const x = m.get(String(companyId)), L = bvList(), b = L && L.buyers.find(y => String(y.companyId) === String(companyId));
+  const byHand = b && b.added ? '<span class="rx-pill buy">Added by hand</span>' : '';
+  const kind = bvAutoKind(x, b);
+  if (!x || !x.contacted) {
+    const pill = x && x.earlier ? '<span class="rx-pill">Replied, no message on record</span>' : kind ? autoPill(kind)
+      : bvFailed(x, b) ? '<span class="rx-pill warn" title="Salesforge could not send to this contact. Check the sequence in Salesforge.">Send failed</span>' : '<span class="rx-pill">No message yet</span>';
+    return byHand + pill;
+  }
+  return byHand + bxStatus(x.replied, x.earlier, kind) + `<span>${x.replied} of ${bxS(x.contacted, 'person', 'people')} replied · ${bxS(x.messages, 'message')}</span>`;
 }
 function bvDrawReach() {
   const el = $('bvReach'), L = bvList();
@@ -3122,7 +3182,7 @@ function bvDrawReach() {
   const q = BV.q.trim().toLowerCase(), rows = L.buyers.filter(b => bvMatchesQ(b, q)), on = BV.reach[BV.slot] || '';
   const s = BX.cache.all.d.summary[BV.slot], listed = new Set(L.buyers.map(b => String(b.companyId)));
   const outside = s ? s.allTime.companiesContacted - [...m].filter(([k, x]) => x.contacted && listed.has(k)).length : 0;
-  el.innerHTML = '<span class="muted">Contacted and replied, all time</span>' + BV_REACH.map(([k, label]) => `<button class="chip${on === k ? ' on' : ''}" data-f="${k}" aria-pressed="${on === k}">${label}<span class="c">${rows.filter(b => bvReachIs(k, m.get(String(b.companyId)))).length}</span></button>`).join('')
+  el.innerHTML = '<span class="muted">Contacted and replied, all time</span>' + BV_REACH.map(([k, label]) => `<button class="chip${on === k ? ' on' : ''}" data-f="${k}" aria-pressed="${on === k}">${label}<span class="c">${rows.filter(b => bvReachIs(k, m.get(String(b.companyId)), b)).length}</span></button>`).join('')
     + (outside > 0 ? `<span class="muted">${bxS(outside, 'contacted company', 'contacted companies')} not in this list.</span>` : '');
 }
 /* Picking one shows every status, so the rows shown match the count on the button. */
@@ -3148,9 +3208,9 @@ const bxHas = r => BX.rep === 'all' || (BX.rep === 'real' ? r.replied || r.earli
 function bxCompanies(rows, has = bxHas) {
   const by = {};
   rows.filter(has).forEach(r => { const k = r.companyId || r.company.toLowerCase(); (by[k] = by[k] || { key: String(k), name: r.company, slots: new Set(), list: [] }).list.push(r); (r.slots || []).forEach(s => by[k].slots.add(s)); });
-  return Object.values(by).map(c => ({ ...c, contacted: c.list.length, replied: c.list.filter(x => x.replied).length, earlier: c.list.filter(x => x.earlierReply).length, auto: c.list.filter(x => x.autoReply).length, steps: c.list.reduce((s, x) => s + x.stepsInWindow, 0) }));
+  return Object.values(by).map(c => ({ ...c, contacted: c.list.length, replied: c.list.filter(x => x.replied).length, earlier: c.list.filter(x => x.earlierReply).length, auto: autoOf(c.list), steps: c.list.reduce((s, x) => s + x.stepsInWindow, 0) }));
 }
-const bxStatus = (replied, earlier, auto) => replied ? '<span class="rx-pill eng">Replied</span>' : earlier ? '<span class="rx-pill">Replied to earlier outreach</span>' : auto ? '<span class="rx-pill">Auto-reply only</span>' : '<span class="rx-pill">No reply yet</span>';
+const bxStatus = (replied, earlier, auto) => replied ? '<span class="rx-pill eng">Replied</span>' : earlier ? '<span class="rx-pill">Replied to earlier outreach</span>' : auto ? autoPill(auto) : '<span class="rx-pill">No reply yet</span>';
 function bxSentence(sum) {
   const m = sum.period, who = BX.chip === 'allLive' ? '' : ' for ' + esc(bxLabel(BX.chip));
   if (!m.from) return `Nothing has been sent${who} yet.`;
@@ -3158,6 +3218,12 @@ function bxSentence(sum) {
   const earlier = BX.period !== 'all' && m.companies.fromEarlier ? ` ${bxNum(m.companies.fromEarlier)} ${m.companiesContacted ? 'more ' : ''}${m.companies.fromEarlier === 1 ? 'company' : 'companies'} replied to earlier outreach, not in ${m.companiesContacted ? 'that' : 'a'} rate.` : '';
   if (!m.companiesContacted) return `${when} we contacted no companies${who}.${earlier}`;
   return `${when} we contacted <b>${bxS(m.companiesContacted, 'company', 'companies')}</b>${who}, and <b>${bxNum(m.companies.fromWindow)}</b> of them replied (<b>${bxPct(m.companies.rate)}</b>).${earlier}`;
+}
+/* How many of the picked campaign's auto-replies say the person is gone. */
+function bxGone() {
+  const hit = BX.cache[BX.period]; if (!hit) return '';
+  const rows = bxRows(hit.d), n = new Set([...rows.contacted, ...rows.late].filter(r => r.autoReply && !r.replied && !r.earlierReply && r.autoKind === 'gone').map(r => r.email)).size;
+  return n ? ` (${bxNum(n)} gone)` : '';
 }
 function bxCards(sum) {
   const m = sum.period, a = sum.allTime, p = m.people, co = m.companies, all = BX.period === 'all';
@@ -3172,7 +3238,7 @@ function bxCards(sum) {
       `<div class="bx-line"><b>${bxNum(p.fromWindow)}</b> ${all ? 'after a message we have on record' : 'from outreach sent in this window'}</div>` +
       `<div class="r">Rate: ${bxPct(p.rate)} of people, ${bxPct(co.rate)} of companies (${bxNum(co.fromWindow)} of ${bxNum(m.companiesContacted)})</div>` +
       `<div class="bx-line"><b>${bxNum(p.fromEarlier)}</b> ${all ? 'with no message on record before them' : 'from earlier outreach'}: shown, not in the rate</div>` +
-      `<div class="sub">${bxS(p.autoReplyOnly, 'person', 'people')} sent only an auto-reply. Auto-replies are never counted.</div>` +
+      `<div class="sub">${bxS(p.autoReplyOnly, 'person', 'people')} sent only an auto-reply${bxGone()}. Auto-replies are never counted.</div>` +
       (BX.period === '7' ? '<div class="sub bx-hint">A 7 day rate looks low: recent messages have had little time to get a reply.</div>' : '') +
     '</div></div>';
 }
@@ -3197,11 +3263,11 @@ function bxTable(d) {
       (shown.length ? shown.map(c => {
         const open = BX.open[c.key];
         let r = `<tr class="co" data-co="${esc(c.key)}" tabindex="0" aria-expanded="${open ? 'true' : 'false'}"><td><b>${open ? '&#9662; ' : '&#9656; '}${esc(c.name)}</b>${who(c.slots)}</td><td>${c.contacted}</td><td>${c.replied} of ${c.contacted}</td><td>${c.steps}</td><td>${bxStatus(c.replied, c.earlier, c.auto)}</td></tr>`;
-        if (open) r += c.list.map(x => `<tr class="sub"><td style="padding-left:26px">${esc(x.name || x.email)}</td><td></td><td>${x.replied ? 'After message ' + (x.replyStep || '?') + ' (' + bxDate(x.repliedAt) + ')' : x.earlierReply ? 'Earlier outreach (' + bxDate(x.repliedAt) + ')' : x.autoReply ? 'Auto-reply (' + bxDate(x.autoReplyAt) + ')' : '-'}</td><td>${x.stepsInWindow}</td><td>${bxStatus(x.replied, x.earlierReply, x.autoReply)}</td></tr>`).join('');
+        if (open) r += c.list.map(x => `<tr class="sub"><td style="padding-left:26px">${esc(x.name || x.email)}</td><td></td><td>${x.replied ? 'After message ' + (x.replyStep || '?') + ' (' + bxDate(x.repliedAt) + ')' : x.earlierReply ? 'Earlier outreach (' + bxDate(x.repliedAt) + ')' : x.autoReply ? autoLabel(x.autoKind) + ' (' + bxDate(x.autoReplyAt) + ')' : '-'}</td><td>${x.stepsInWindow}</td><td>${bxStatus(x.replied, x.earlierReply, x.autoReply)}</td></tr>`).join('');
         return r; }).join('') : `<tr><td colspan="5" class="muted" style="padding:14px 8px">${BX.rep === 'all' ? 'Nobody was contacted in this window.' : 'No company matches this filter.'}</td></tr>`) + '</tbody></table></div></div>';
   } else {
     h += shown.length ? '<div class="bx-wrap"><div class="rxLate"><table><thead><tr><th>Contact</th><th>Company</th><th>Last message before the reply</th><th>Replied</th><th>Type</th></tr></thead><tbody>' +
-      shown.map(r => { const auto = r.ooo; return `<tr><td>${esc(r.name || r.email)}</td><td>${esc(r.company)}${who(r.slots || [])}</td><td>${auto ? '-' : bxDate(r.lastStepAt) || 'none on record'}</td><td>${bxDate(auto ? r.autoReplyAt : r.repliedAt)}</td><td><span class="rx-pill${auto ? '' : ' eng'}">${auto ? 'Auto-reply' : 'Real reply'}</span></td></tr>`; }).join('') + '</tbody></table></div></div>'
+      shown.map(r => { const auto = r.ooo; return `<tr><td>${esc(r.name || r.email)}</td><td>${esc(r.company)}${who(r.slots || [])}</td><td>${auto ? '-' : bxDate(r.lastStepAt) || 'none on record'}</td><td>${bxDate(auto ? r.autoReplyAt : r.repliedAt)}</td><td>${auto ? autoPill(r.autoKind) : '<span class="rx-pill eng">Real reply</span>'}</td></tr>`; }).join('') + '</tbody></table></div></div>'
       : '<div class="muted rx-note">Nothing here for this period and filter.</div>';
   }
   if (list.length > BX_TOP) h += `<div class="bx-more"><button class="btn btn-sm" data-more aria-expanded="${BX.all ? 'true' : 'false'}">${BX.all ? 'Show top ' + BX_TOP + ' only' : 'Show all ' + bxNum(list.length)}</button></div>`;
