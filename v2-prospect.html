@@ -235,6 +235,7 @@ td select{height:28px;font-size:12px}
 .bv-tbl input[type=checkbox]{width:16px;height:16px;padding:0;margin-top:8px}
 .bv-tbl .nm{overflow-wrap:anywhere}
 .bv-flag{font-size:11px;color:#854F0B;margin-top:2px}
+.bv-group td{padding-top:18px;font-size:12px;border-bottom:2px solid currentColor}
 .bv-ch{display:inline-flex;align-items:center;gap:5px;vertical-align:middle}
 .bv-ic{width:14px;height:14px;flex:none}
 .bv-lt{white-space:nowrap}
@@ -2077,12 +2078,18 @@ function bvSlotSummary(code) {
   const stages = bvOrdered(o.furthest, BV_STAGE_ORDER, x => bvNorm(x.label)).map(x => ({ label: x.label, n: byStage[x.value] || 0 })).filter(x => x.n);
   return { total: L.buyers.length, active: L.buyers.filter(b => BV_ACTIVE.includes(b.status)).length, statuses, stages };
 }
-/** The rows the table shows: the chips and the search box. A row edited on this page stays (b._pin) until the next reload. */
+/** The rows on screen: the chips and the search box, plus rows edited on this page (b._pin), which stay until the next reload. */
 function bvFiltered() {
   const L = bvList(); if (!L || L.state !== 'ready') return [];
   const q = BV.q.trim().toLowerCase(), sel = bvSel(BV.slot);
   const m = bvReachMap(BV.slot), f = m ? BV.reach[BV.slot] : '';
   return L.buyers.filter(b => ((bvShownByChips(sel, b) && (!f || bvReachIs(f, m.get(String(b.companyId))))) || b._pin) && bvMatchesQ(b, q));
+}
+/** An edited row that no longer matches the chips or the reach filter: drawn in the "Just updated" group at the bottom. */
+function bvMoved(b) {
+  if (!b._pin) return false;
+  const m = bvReachMap(BV.slot), f = m ? BV.reach[BV.slot] : '';
+  return !(bvShownByChips(bvSel(BV.slot), b) && (!f || bvReachIs(f, m.get(String(b.companyId)))));
 }
 /** Bulk and select-all act only on rows that are shown: drop any ticked row a new filter hid. */
 function bvPrune() { const vis = new Set(bvFiltered().map(b => b.companyId)); [...BV.checked].forEach(id => { if (!vis.has(id)) BV.checked.delete(id); }); }
@@ -2177,8 +2184,8 @@ function bvDrawHead() {
   $('bvTitle').textContent = BV.slot + (name ? ' · ' + name : '');
   let meta = '', asOf = '', gaps = '', gapsTitle = '';
   if (L && L.state === 'ready') {
-    const n = bvFiltered().length;
-    meta = n + ' shown of ' + L.buyers.length + ' enrolled. Loaded in ' + (L.ms / 1000).toFixed(1) + ' s.'
+    const rows = bvFiltered(), moved = rows.filter(bvMoved).length;
+    meta = (rows.length - moved) + ' shown of ' + L.buyers.length + ' enrolled' + (moved ? ', plus ' + moved + ' just updated' : '') + '. Loaded in ' + (L.ms / 1000).toFixed(1) + ' s.'
       + (L.touchesReady ? '' : ' Last touch dates are still loading on the server: press Refresh in a minute.');
     if (L.builtAt) asOf = 'Salesforge data as of ' + new Date(L.builtAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     const g = L.gaps || {}, bits = [], why = [];
@@ -2216,16 +2223,15 @@ function bvRowHtml(b) {
   const stOpts = grey(v('status'), o.status) + o.status.map(x => `<option value="${esc(x.value)}"${x.value === v('status') ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
   const fuOpts = `<option value=""${v('furthest') === '' ? ' selected' : ''}>Not set</option>` + grey(v('furthest'), o.furthest)
     + o.furthest.map(x => `<option value="${esc(x.value)}"${x.value === v('furthest') ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
-  const sel = bvSel(BV.slot), hiddenAfter = b._pin && !bvShownByChips(sel, b);
   const contact = b.contact ? `<div class="nm">${esc(b.contact.name || b.contact.email || '(no name)')}</div>${CHANNEL[b.channel] ? '' : '<div class="muted">No sends yet</div>'}` : '<span class="muted">No contact</span>';
   const touch = b.lastTouchAt
     ? `<span class="bv-lt" title="${esc((CHANNEL[b.channel] ? CHANNEL[b.channel] + ', last sent ' : 'Last sent ') + bvFullDate(b.lastTouchAt))}">${esc(fmtIso(b.lastTouchAt))} ${bvChanIcons(b.channel, false)}</span>`
     : `<span class="muted">${L && L.touchesReady ? 'No touches' : 'Loading'}</span>`;
   const hs = b.hubspotUrl && S.mode !== 'demo' ? `<a class="hs" target="_blank" rel="noopener" href="${esc(b.hubspotUrl)}" title="Open company in HubSpot">HS</a>` : '';
   const id = esc(b.companyId);
-  return `<tr data-id="${id}" class="${BV.checked.has(b.companyId) ? 'sel' : ''}${busy ? ' saving' : ''}">
+  return `<tr data-id="${id}" class="${BV.checked.has(b.companyId) ? 'sel' : ''}${busy ? ' saving' : ''}${bvMoved(b) ? ' bv-moved' : ''}">
     <td><input type="checkbox" data-act="chk" aria-label="Select ${esc(b.name)}"${BV.checked.has(b.companyId) ? ' checked' : ''}${BV.writeEnabled && !BV.bulkBusy ? '' : ' disabled'}></td>
-    <td><div class="nm">${esc(b.name || '(no name)')}</div>${b.domain ? `<div class="muted">${esc(b.domain)}</div>` : ''}<div class="bv-r" data-co="${id}">${bvReachLine(b.companyId)}</div>${b._flag ? `<div class="bv-flag">${esc(b._flag)}</div>` : ''}${hiddenAfter ? '<div class="bv-flag">Hidden by filter after reload</div>' : ''}</td>
+    <td><div class="nm">${esc(b.name || '(no name)')}</div>${b.domain ? `<div class="muted">${esc(b.domain)}</div>` : ''}<div class="bv-r" data-co="${id}">${bvReachLine(b.companyId)}</div>${b._flag ? `<div class="bv-flag">${esc(b._flag)}</div>` : ''}</td>
     <td>${contact}</td>
     <td><select data-f="status" data-tone="${bvTone(v('status'))}" aria-label="Slot status for ${esc(b.name)}"${dis}>${stOpts}</select></td>
     <td><select data-f="furthest" aria-label="Furthest stage for ${esc(b.name)}"${dis}>${fuOpts}</select></td>
@@ -2245,21 +2251,31 @@ function bvDrawRows() {
   } else if (L.state === 'error') {
     body.innerHTML = `<tr><td colspan="8" class="empty">Could not load ${BV.slot}: ${esc(L.err)} <button class="btn btn-sm" data-act="retry">Try again</button></td></tr>`;
   } else {
-    const rows = bvFiltered();
-    body.innerHTML = rows.length
+    const all = bvFiltered(), rows = all.filter(b => !bvMoved(b)), moved = all.filter(bvMoved);
+    const main = rows.length
       ? rows.slice(0, BV.shown).map(bvRowHtml).join('') + (rows.length > BV.shown ? `<tr><td colspan="8" class="empty"><button class="btn" data-act="more">Show ${Math.min(BV_PAGE, rows.length - BV.shown)} more (${rows.length - BV.shown} not shown)</button></td></tr>` : '')
       : `<tr><td colspan="8" class="empty">${L.buyers.length ? 'No buyers match these filters (' + L.buyers.length + ' enrolled in ' + BV.slot + '). Try Show all.' : 'No companies are enrolled in a Salesforge sequence whose name starts with ' + BV.slot + ' yet.'}</td></tr>`;
+    /* Always drawn in full, after the "Show more" row, so a row you just edited never drops out of sight. */
+    body.innerHTML = main + (moved.length ? `<tr class="bv-group"><td colspan="8"><b>Just updated (${moved.length})</b> <span class="muted">No longer match your filter. They drop off at the next reload.</span></td></tr>` + moved.map(bvRowHtml).join('') : '');
   }
   bvSyncAll();
 }
 function bvSyncAll() {
-  const all = $('bvAll'), vis = bvFiltered();
+  const all = $('bvAll'), vis = bvFiltered().filter(b => !bvMoved(b));
   all.checked = vis.length > 0 && vis.every(b => BV.checked.has(b.companyId));
   all.disabled = !BV.writeEnabled || BV.bulkBusy || !vis.length;
 }
 function bvRedrawRow(b) {
   const tr = $('bvBody').querySelector(`tr[data-id="${CSS.escape(b.companyId)}"]`);
   if (tr) tr.outerHTML = bvRowHtml(b);
+}
+/** After an edit: redraw just the row, or the whole table when the row has to move between the list and "Just updated". */
+function bvPlaceRow(b) {
+  const tr = $('bvBody').querySelector(`tr[data-id="${CSS.escape(b.companyId)}"]`);
+  if (!tr || tr.classList.contains('bv-moved') === bvMoved(b)) return bvRedrawRow(b);
+  const a = document.activeElement, typing = a && a.classList.contains('bv-ninput') ? a.closest('tr[data-id]').dataset.id : null;
+  bvDrawRows();
+  if (typing) { const i = $('bvBody').querySelector(`tr[data-id="${CSS.escape(typing)}"] .bv-ninput`); if (i) i.focus(); }
 }
 function bvDrawBar() {
   const n = BV.checked.size, bar = $('bvBar');
@@ -2306,7 +2322,7 @@ async function bvSave(id, field, value) {
     else toast('Not saved. ' + bvError(status, body), true);
   } catch (e) { toast('Not saved. ' + e.message, true); }
   BV.saving.delete(id); b._pend = null;
-  if (code === BV.slot) { bvRedrawRow(b); bvDrawCards(); bvDrawChips(); bvDrawHead(); }
+  if (code === BV.slot) { bvPlaceRow(b); bvDrawCards(); bvDrawChips(); bvDrawHead(); }
 }
 /* ---- add a note: a HubSpot timeline note plus a dated entry on top of the slot's notes field ---- */
 function bvToast(msg, kind) {
@@ -2333,7 +2349,7 @@ async function bvAddNote(id) {
     else bvToast('Not added. ' + bvError(status, body), 'bad');
   } catch (e) { bvToast('Not added. ' + e.message, 'bad'); }
   BV.saving.delete(id); b._adding = false;
-  if (code === BV.slot) { bvRedrawRow(b); bvDrawCards(); bvDrawChips(); bvDrawHead(); }
+  if (code === BV.slot) { bvPlaceRow(b); bvDrawCards(); bvDrawChips(); bvDrawHead(); }
 }
 function bvStale(code, b, body) {
   bvApply(b, body.current || {});   /* a blank status in HubSpot (the old "not in slot" answer) reloads the row the same way */
@@ -2367,7 +2383,7 @@ async function bvBulk() {
       for (const r of body.results || []) {
         const b = chunk.find(x => x.companyId === r.companyId); if (!b) continue;
         b._flag = '';
-        if (r.result === 'updated') { b.status = r.status; b.statusBlank = false; b._pin = true; t.updated++; }
+        if (r.result === 'updated') { b.status = r.status; b.statusBlank = false; if (r.furthest) b.furthest = r.furthest; b._pin = true; t.updated++; }
         else if (r.result === 'unchanged') t.unchanged++;
         else if (r.result === 'failed') t.failed++;      /* HubSpot accepted the batch but did not update this one */
         else t.skipped++;                                /* changed in HubSpot since this page loaded, or no longer found */
@@ -2513,7 +2529,7 @@ $('bvBody').addEventListener('click', e => {
   if (b.dataset.act === 'more') { BV.shown += BV_PAGE; bvDrawRows(); }
 });
 $('bvAll').addEventListener('change', e => {
-  const vis = bvFiltered();
+  const vis = bvFiltered().filter(b => !bvMoved(b));   /* select-all leaves the "Just updated" rows alone */
   vis.forEach(b => e.target.checked ? BV.checked.add(b.companyId) : BV.checked.delete(b.companyId));
   bvDrawRows(); bvDrawBar();
 });
@@ -2658,7 +2674,7 @@ function drawHomeHead() {
   const became = leads.filter(r => groupOf(r) === 'converted').length, won = leads.filter(r => statusKey(r) === 'client').length;
   const need = homeUnlabeled().length;
   $('hDate').textContent = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-  $('hBig').textContent = need === 0 ? 'No one needs you today' : need === 1 ? '1 person needs you today' : `${need.toLocaleString()} people need you today`;
+  $('hBig').textContent = need === 0 ? 'You are up to date' : need === 1 ? '1 person needs you today' : `${need.toLocaleString()} people need you today`;
   const step = (n, l, cls) => `<div class="${cls || ''}"><div class="n">${n.toLocaleString()}</div><div class="l">${l}</div></div>`;
   $('hFunnel').innerHTML = step(replied.length, 'Replied') + step(leads.length, 'Leads generated') + step(became, 'Became prospects', became ? '' : 'hot') + step(won, 'Won', won ? '' : 'zero');
 }
