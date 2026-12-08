@@ -1975,12 +1975,13 @@ const BV_BLANK_SHOWS = 'not_contacted';
 const CHANNEL = { email: 'Email', linkedin: 'LinkedIn', both: 'Email and LinkedIn' };
 /* Fixed display order. The names always come from the options route; these lists only say which comes first, and which
    statuses are on by default ("active"). A status HubSpot adds later is listed after these, off by default. */
-const BV_ACTIVE = ['replied', 'teaser_sent_awaiting_reply', 'in_process'];
+const BV_ACTIVE = ['replied', 'teaser_sent_awaiting_reply', 'nda_sent', 'nda_signed', 'in VDR', 'IN VDR', 'eoi_submitted', 'management_meeting', 'loi', 'in_process'];   /* "in VDR" is spelled differently on S2 */
 const BV_CHIP_ORDER = [...BV_ACTIVE, 'contacted_no_reply', 'not_contacted', 'went_quiet', 'soft_pass_retry', 'passed_do_not_retry', 'exclude'];
 const BV_SUMMARY_ORDER = [...BV_ACTIVE, 'went_quiet', 'soft_pass_retry', 'passed_do_not_retry', 'contacted_no_reply'];
 /* Status colour by HubSpot internal value (Buyers tab only). Any teaser_sent* value is teal; blank counts as not_contacted; unknown = neutral. */
 const BV_STATUS_TONE = {
   replied: 'teal', teaser_sent_awaiting_reply: 'teal', in_process: 'teal',
+  nda_sent: 'teal', nda_signed: 'teal', 'in VDR': 'teal', 'IN VDR': 'teal', eoi_submitted: 'teal', management_meeting: 'teal', loi: 'teal',
   contacted_no_reply: 'silver', not_contacted: 'silver',
   went_quiet: 'orange', soft_pass_retry: 'orange',
   passed_do_not_retry: 'deep', exclude: 'dark'
@@ -1988,7 +1989,7 @@ const BV_STATUS_TONE = {
 const bvTone = v => !v ? 'silver' : BV_STATUS_TONE[v] || (String(v).startsWith('teaser_sent') ? 'teal' : '');
 const BV_NOTE_MAX = 2000;
 const BV_TICK = '<svg class="bv-tick" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>';
-const BV_STAGE_ORDER = ['teaser sent', 'nda', 'data room', 'eoi submitted', 'management meeting', 'loi'];   /* matched on HubSpot's label */
+const BV_STAGE_ORDER = ['teaser sent', 'nda', 'nda sent', 'nda signed', 'data room', 'eoi submitted', 'management meeting', 'loi'];   /* matched on HubSpot's label */
 const BV_IC = {
   email: '<svg class="bv-ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
   linkedin: '<svg class="bv-ic" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.34V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>'
@@ -2221,6 +2222,8 @@ function bvRowHtml(b) {
   const v = f => (b._pend && f in b._pend) ? b._pend[f] : b[f];
   const grey = (cur, list) => cur && !list.some(x => x.value === cur) ? `<option value="${esc(cur)}" selected disabled>${esc(cur)}</option>` : '';
   const stOpts = grey(v('status'), o.status) + o.status.map(x => `<option value="${esc(x.value)}"${x.value === v('status') ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+  /* Reset: offered when there is something to clear. It empties the status and the furthest stage, never the notes. */
+  const reset = !b.statusBlank || b.furthest || v('status') === '' ? `<option value=""${v('status') === '' ? ' selected' : ''}>Reset (clear status and stage)</option>` : '';
   const fuOpts = `<option value=""${v('furthest') === '' ? ' selected' : ''}>Not set</option>` + grey(v('furthest'), o.furthest)
     + o.furthest.map(x => `<option value="${esc(x.value)}"${x.value === v('furthest') ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
   const contact = b.contact ? `<div class="nm">${esc(b.contact.name || b.contact.email || '(no name)')}</div>${CHANNEL[b.channel] ? '' : '<div class="muted">No sends yet</div>'}` : '<span class="muted">No contact</span>';
@@ -2233,7 +2236,7 @@ function bvRowHtml(b) {
     <td><input type="checkbox" data-act="chk" aria-label="Select ${esc(b.name)}"${BV.checked.has(b.companyId) ? ' checked' : ''}${BV.writeEnabled && !BV.bulkBusy ? '' : ' disabled'}></td>
     <td><div class="nm">${esc(b.name || '(no name)')}</div>${b.domain ? `<div class="muted">${esc(b.domain)}</div>` : ''}<div class="bv-r" data-co="${id}">${bvReachLine(b.companyId)}</div>${b._flag ? `<div class="bv-flag">${esc(b._flag)}</div>` : ''}</td>
     <td>${contact}</td>
-    <td><select data-f="status" data-tone="${bvTone(v('status'))}" aria-label="Slot status for ${esc(b.name)}"${dis}>${stOpts}</select></td>
+    <td><select data-f="status" data-tone="${bvTone(v('status'))}" aria-label="Slot status for ${esc(b.name)}"${dis}>${stOpts}${reset}</select></td>
     <td><select data-f="furthest" aria-label="Furthest stage for ${esc(b.name)}"${dis}>${fuOpts}</select></td>
     <td>${bvNotesCell(b, dis)}</td>
     <td>${touch}</td>
@@ -2311,12 +2314,15 @@ function bvApply(b, v) {
 async function bvSave(id, field, value) {
   const code = BV.slot, L = BV.lists[code], b = L && L.buyers.find(x => x.companyId === id);
   if (!b || b[field] === value || BV.saving.has(id)) return;
-  BV.saving.add(id); b._flag = ''; b._pend = { [field]: value }; bvRedrawRow(b);
+  const reset = field === 'status' && value === '';
+  if (reset && b.furthest && !confirm('Reset ' + b.name + '? This clears the status and the furthest stage (' + bvLabel(bvOpts().furthest, b.furthest) + '). Notes are kept.')) return bvRedrawRow(b);
+  BV.saving.add(id); b._flag = ''; b._pend = reset ? { status: '', furthest: '' } : { [field]: value }; bvRedrawRow(b);
   try {
     /* A blank status was loaded as blank: say so (expected status ''), whatever field is edited. */
     const expected = { [field]: field === 'status' && b.statusBlank ? '' : b[field] };
     if (b.statusBlank && field !== 'status') expected.status = '';
-    const { status, body } = await BAPI.update(id, { slot: code, changes: { [field]: value }, expected });
+    if (reset) expected.furthest = b.furthest;
+    const { status, body } = await BAPI.update(id, { slot: code, changes: reset ? { status: '', furthest: '' } : { [field]: value }, expected });
     if (status === 200) { bvApply(b, body.values); b._pin = true; toast('Saved to HubSpot'); }
     else if (status === 409) bvStale(code, b, body);
     else toast('Not saved. ' + bvError(status, body), true);
@@ -2574,8 +2580,9 @@ const DEMO_BV = (() => {
   const wait = (v, ms = 700) => new Promise(r => setTimeout(() => r(v), ms));
   const opt = l => l.map(([value, label]) => ({ value, label }));
   const ST = [['not_contacted', 'Not Contacted'], ['contacted_no_reply', 'Contacted - No Reply'], ['replied', 'Replied'], ['teaser_sent_awaiting_reply', 'Teaser Sent - Awaiting Reply'],
+    ['nda_sent', 'NDA Sent'], ['nda_signed', 'NDA Signed'], ['eoi_submitted', 'EOI Submitted'], ['management_meeting', 'Management Meeting'], ['loi', 'LOI'],
     ['in_process', 'In Process'], ['went_quiet', 'Went Quiet'], ['soft_pass_retry', 'Soft Pass - Retry'], ['passed_do_not_retry', 'Passed - Do Not Retry'], ['exclude', 'Exclude']];
-  const FU = [['teaser_sent', 'Teaser Sent'], ['nda', 'NDA'], ['data_room', 'Data Room'], ['eoi_submitted', 'EOI Submitted'], ['management_meeting', 'Management Meeting'], ['loi', 'LOI']];
+  const FU = [['teaser_sent', 'Teaser Sent'], ['nda', 'NDA Sent'], ['nda_signed', 'NDA Signed'], ['data_room', 'Data Room'], ['eoi_submitted', 'EOI Submitted'], ['management_meeting', 'Management Meeting'], ['loi', 'LOI']];
   const CS = [['interested', 'Interested', 1], ['not_now', 'Reconnect Later', 1], ['prospect', 'Prospect', 1], ['went_cold', 'Went Cold', 1], ['wrong_contact', 'Wrong Contact', 1],
     ['not_interested', 'Not Interested', 1], ['not_a_fit', 'Not a Fit', 1], ['no_action_needed', 'No Action Needed', 1], ['in_sequence', 'In Sequence', 0], ['no_reply', 'No Reply', 0], ['bounced', 'bounced', 0],
     ['replied_unclassified', 'Replied (unclassified)', 0], ['opted_out', 'Opted Out', 0], ['client', 'Client', 0], ['previous_prospect', 'Previous Prospect', 0]];
