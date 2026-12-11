@@ -347,6 +347,7 @@ td select{height:28px;font-size:12px}
 .dr .co{font-size:11px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag{display:inline-block;font-size:11px;font-weight:400;padding:2px 8px;border-radius:999px;background:transparent;border:1px solid var(--line2);color:var(--text2);white-space:nowrap}
 .tag.buy{border-color:var(--teal-ink);color:var(--teal-ink)}
+.tag.nohs{background:var(--line);border-color:var(--line);color:var(--text2)}
 .lt{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--text2);font-size:12px}
 .lt svg{width:13px;height:13px;color:var(--text3)}
 /* Prospects and Leads tables */
@@ -894,8 +895,14 @@ const STATUS = {
   client:          { label: 'Client',           group: 'converted', pill: 'p-won' },
   previous_prospect:{ label: 'Previous prospect', group: 'converted', pill: 'p-lost' },
   proposal_sent:   { label: 'Proposal sent',    group: 'converted', pill: 'p-pros' },
-  past_engagement: { label: 'Past engagement',  group: 'out',       pill: 'p-un' }
+  past_engagement: { label: 'Past engagement',  group: 'out',       pill: 'p-un' },
+  /* Not a HubSpot status: a reply whose email matched no HubSpot contact (hubspotId null). Used only by the day panel and the Leads table. */
+  not_in_hs:       { label: 'Not in HubSpot',   group: 'open',      pill: 'p-un' }
 };
+const notInHs = r => !r.ooo && !r.hubspotId;
+/* Leads table key: Not in HubSpot replaces Unlabeled for replies with no HubSpot contact. */
+const leadKey = r => notInHs(r) ? 'not_in_hs' : statusKey(r);
+const hsLink = r => r.hubspotId ? `<a class="hs" target="_blank" rel="noopener" href="https://app.hubspot.com/contacts/${CONFIG.hubspotPortalId}/record/0-1/${encodeURIComponent(r.hubspotId)}" title="Open contact in HubSpot">HS</a>` : '';
 const UNLABELED_RAW = ['', 'no_reply', 'in_sequence', 'replied_unclassified', 'never-contacted'];
 const TALLY_ORDER = ['interested','not_now','unlabeled','no_action_needed','prospect','client','previous_prospect','went_cold','not_a_fit','wrong_contact','not_interested','opted_out','ooo'];
 const TALLY_ALWAYS = ['interested','not_now','unlabeled','wrong_contact','not_interested','ooo'];
@@ -1447,7 +1454,7 @@ function drawDay() {
   const rs = S.chartReplies.filter(r => bucketDay(r.repliedAt) === S.selectedDay).sort((a, b) => a.ooo - b.ooo);
   const carried = rs.filter(r => localDay(r.repliedAt) !== S.selectedDay).length;
   const n = rs.filter(r => !r.ooo).length;
-  $('dayTitle').textContent = new Date(S.selectedDay + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  $('dayTitle').textContent = new Date(S.selectedDay + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
   $('daySub').textContent = `${d.emailSent.toLocaleString()} emails · ${d.linkedinSent.toLocaleString()} LinkedIn · ${n} ${n === 1 ? 'reply' : 'replies'}${carried ? ` (${carried} from the weekend)` : ''}`;
   const nbDay = rs.filter(r => !r.ooo && isBuyer(r)).length, sbDay = buyerSends(d);
   if (sbDay || nbDay) $('daySub').textContent += ' · ' + buyerLine(sbDay, nbDay);
@@ -1456,7 +1463,7 @@ function drawDay() {
     <div class="dr">
       <span class="dot${isBuyer(r) ? ' hollow' : ''}" style="${isBuyer(r) ? 'border-color:' + dotColor(r) : 'background:' + (r.ooo ? 'var(--line2)' : dotColor(r))}"></span>
       <div style="min-width:0;flex:1"><div class="nm">${esc(r.name)}</div><div class="co">${esc(r.company)}</div></div>
-      ${isBuyer(r) ? `<span class="tag buy">Buyer ${esc(r.buyerSlot)}</span>` : ''}<span class="tag">${r.ooo ? autoLabel(r.autoKind) : labelOf(statusKey(r))}</span>${chatIcon(r)}
+      ${isBuyer(r) ? `<span class="tag buy">Buyer ${esc(r.buyerSlot)}</span>` : ''}${notInHs(r) ? `<span class="tag nohs">${STATUS.not_in_hs.label}</span>` : `<span class="tag">${r.ooo ? autoLabel(r.autoKind) : labelOf(statusKey(r))}</span>`}${chatIcon(r)}${hsLink(r)}
     </div>`).join('') : '<div class="muted">No replies this day.</div>';
 }
 
@@ -1676,7 +1683,7 @@ $('apPick').addEventListener('click', e => {
 
 /* ================= LEADS GENERATED ================= */
 const LEAD_PRESETS = [['all', 'All'], ['open', 'Open'], ['converted', 'Became prospects'], ['out', 'Qualified out'], ['noaction', 'No action needed']];
-const LEAD_ORDER = ['unlabeled', 'interested', 'not_now', 'no_action_needed', 'prospect', 'client', 'previous_prospect', 'proposal_sent', 'went_cold', 'not_a_fit', 'wrong_contact', 'not_interested', 'opted_out', 'past_engagement'];
+const LEAD_ORDER = ['unlabeled', 'interested', 'not_now', 'no_action_needed', 'prospect', 'client', 'previous_prospect', 'proposal_sent', 'went_cold', 'not_a_fit', 'wrong_contact', 'not_interested', 'opted_out', 'past_engagement', 'not_in_hs'];
 const presetStatuses = p => LEAD_ORDER.filter(k => p === 'all' || STATUS[k].group === p);
 /* The default Leads view: everything except No Action Needed. The "All" preset still shows them. */
 const defaultLeadSel = () => new Set(presetStatuses('all').filter(k => k !== 'no_action_needed'));
@@ -1691,9 +1698,9 @@ function leadFollowCell(r) {
 }
 function leadRows() {
   const q = $('fQ').value.trim().toLowerCase(), ch = $('fCh').value, seq = $('fSeq').value;
-  return S.tableReplies.filter(r => !isBuyer(r) && isLead(r)
+  return S.tableReplies.filter(r => !isBuyer(r) && (isLead(r) || notInHs(r))
     && (ch === 'all' || r.channel === ch) && (seq === 'all' || (r.sequenceId || r.sequenceName) === seq)
-    && (!q || (r.name + ' ' + r.company).toLowerCase().includes(q)))
+    && (!q || (r.name + ' ' + r.company + ' ' + (r.email || '')).toLowerCase().includes(q)))
     .sort((a, b) => b.repliedAt.localeCompare(a.repliedAt));
 }
 /* Date a deal entered its current stage. Falls back to the deal's creation date; null when neither is a real date. */
@@ -1786,6 +1793,7 @@ $('ulGo').addEventListener('click', async () => {
 });
 
 function statusCell(r) {
+  if (notInHs(r)) return `<span class="pill p-un">${STATUS.not_in_hs.label}</span>`;
   const k = statusKey(r), st = STATUS[k];
   if (st.group === 'converted') return `<span class="pill ${st.pill}">${st.label}${k === 'prospect' ? (hasBdDeal(r) ? ' (in pipeline)' : ' (no deal yet)') : ''}</span>`;
   if (!r.hubspotId) return '<span class="muted">Not in HubSpot</span>';
@@ -1865,17 +1873,17 @@ function drawLeads() {
     return lbSync([]);
   }
   const all = leadRows(), counts = {};
-  all.forEach(r => { const k = statusKey(r); counts[k] = (counts[k] || 0) + 1; });
+  all.forEach(r => { const k = leadKey(r); counts[k] = (counts[k] || 0) + 1; });
   $('leadChips').innerHTML = presetsHtml(LEAD_PRESETS) + LEAD_ORDER.filter(k => counts[k] || S.leadSel.has(k) && ['unlabeled', 'interested', 'not_now', 'prospect'].includes(k))
     .map(k => `<button class="chip${S.leadSel.has(k) ? ' on' : ''}" data-k="${k}">${STATUS[k].label}<span class="c">${counts[k] || 0}</span></button>`).join('');
   $('leadTitle').innerHTML = `Leads generated <span class="tag">${all.length}</span>`;
-  const rows = all.filter(r => S.leadSel.has(statusKey(r)));
+  const rows = all.filter(r => S.leadSel.has(leadKey(r)));
   $('leadBody').innerHTML = rows.length ? rows.map(r => {
     const days = daysSince(r.repliedAt), g = groupOf(r), cls = days <= 7 ? 'g' : days <= 21 ? 'a' : 'r';
     return `<tr class="${g === 'out' ? 'dim' : ''}">
       <td>${leadCheckable(r) ? `<input type="checkbox" data-chk="${esc(r.hubspotId)}" aria-label="Select ${esc(r.name)}"${LB.checked.has(r.hubspotId) ? ' checked' : ''}${LB.busy ? ' disabled' : ''}>` : ''}</td>
       <td>${fmtIso(r.repliedAt)}</td>
-      <td><div class="who"><span class="av" style="border-radius:50%">${esc(initials(r.name))}</span><div style="min-width:0"><div>${esc(r.name)}</div><div class="sub">${esc(r.company)}</div>${r._flag ? `<div class="bv-flag">${esc(r._flag)}</div>` : ''}</div></div></td>
+      <td><div class="who"><span class="av" style="border-radius:50%">${esc(initials(r.name))}</span><div style="min-width:0"><div>${esc(r.name)}</div><div class="sub">${esc(r.company || (notInHs(r) ? r.email || '' : ''))}</div>${r._flag ? `<div class="bv-flag">${esc(r._flag)}</div>` : ''}</div></div></td>
       <td title="${esc(r.sequenceName)}">${esc(r.sequenceName)}</td>
       <td>${leadChannelCell(r)}</td>
       <td>${g === 'open' ? `<span class="days ${cls}">${days}d</span>` : ''}</td>
@@ -1896,11 +1904,11 @@ $('leadBody').addEventListener('change', async e => {
 $('leadBody').addEventListener('change', e => {
   const c = e.target.closest('input[data-chk]'); if (!c || LB.busy) return;
   c.checked ? LB.checked.add(c.dataset.chk) : LB.checked.delete(c.dataset.chk);
-  lbSync(leadRows().filter(r => S.leadSel.has(statusKey(r))));
+  lbSync(leadRows().filter(r => S.leadSel.has(leadKey(r))));
 });
 $('leadAll').addEventListener('change', e => {
   if (LB.busy) return;
-  const rows = leadRows().filter(r => S.leadSel.has(statusKey(r)) && leadCheckable(r));
+  const rows = leadRows().filter(r => S.leadSel.has(leadKey(r)) && leadCheckable(r));
   rows.forEach(r => e.target.checked ? LB.checked.add(r.hubspotId) : LB.checked.delete(r.hubspotId));
   drawLeads();
 });
@@ -1956,9 +1964,9 @@ function fillSeqFilter() {
 }
 function exportCSV() {
   if (S.leadsState) return;
-  const rows = leadRows().filter(r => S.leadSel.has(statusKey(r)));
+  const rows = leadRows().filter(r => S.leadSel.has(leadKey(r)));
   const head = ['Replied', 'Name', 'Company', 'Sequence', 'Channel', 'Status'];
-  const body = rows.map(r => [localDay(r.repliedAt), r.name, r.company, r.sequenceName, r.channel, labelOf(statusKey(r))]);
+  const body = rows.map(r => [localDay(r.repliedAt), r.name, r.company, r.sequenceName, r.channel, labelOf(leadKey(r))]);
   const csv = [head, ...body].map(x => x.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\n');
   const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv); a.download = 'rwt_leads_' + ymd(new Date()) + '.csv'; a.click();
 }
