@@ -92,6 +92,8 @@
     <div class="head">
       <h2>Health</h2>
       <div class="ctrl">
+        <span class="seg" id="fPlat" title="Platform"><button class="on" data-v="all">All platforms</button><button data-v="Salesforge">Salesforge</button><button data-v="Instantly">Instantly</button></span>
+        <span class="seg" id="fProv" title="Mailbox provider"><button class="on" data-v="all">All providers</button><button data-v="Outlook">Outlook</button><button data-v="Gmail">Gmail</button></span>
         <select><option>Last 30 days</option></select>
         <button id="refresh">Refresh</button>
       </div>
@@ -127,11 +129,10 @@
 
     <div class="sec-h" style="margin-top:34px">
       <b>Domains</b><span>click a domain to see its mailboxes</span>
-      <span class="r"><span class="seg" id="filter"><button class="on" data-f="all">All</button><button data-f="Outlook">Outlook</button><button data-f="Gmail">Gmail</button></span></span>
-    </div>
+          </div>
     <table id="t">
       <thead><tr>
-        <th>Domain</th><th>Provider</th><th>Status</th><th>Sends</th><th>Bounces</th><th>Bounce rate</th>
+        <th>Domain</th><th>Platform</th><th>Provider</th><th>Status</th><th>Sends</th><th>Bounces</th><th>Bounce rate</th>
         <th class="sample x">DNS</th><th class="sample x">Blacklist</th><th class="sample x">Expiry</th>
       </tr></thead>
       <tbody></tbody>
@@ -150,7 +151,7 @@
         </ul>
       </div>
       <div>
-        <div class="sec-h"><b>Alert email preview</b></div>
+        <div class="sec-h"><b>Alert email preview</b><span>example only, nothing is sent yet</span></div>
         <div class="email">
           <div class="s">Email health: 3 mailboxes red</div>
           colby@mailrwtcapital.com, 4.7% bounce (64 sends)<br>
@@ -162,7 +163,7 @@
       </div>
     </div>
 
-    <div class="foot">Not in this mockup: Instantly domains (rwt-partners.com and others), warmup score, Warmforge placement data. Salesforge domains have no warmup score available.</div>
+    <div class="foot">Not included yet: Warmforge placement data and warmup scores. Salesforge mailboxes have no warmup score in the data available to us.</div>
   </main>
 </div>
 
@@ -195,10 +196,11 @@ const status=(s,b)=> s<MIN?"low":(b/s*100>RED?"red":b/s*100>AMBER?"amber":"green
 const rate=(s,b)=> s? (b/s*100).toFixed(1)+"%":"n/a";
 const $=id=>document.getElementById(id);
 const API = (window.HEALTH_CONFIG && window.HEALTH_CONFIG.apiBase) || "https://outreach-sync-production.up.railway.app";
-let data=[], live=false, filter="all";
+let data=[], live=false, fPlat="all", fProv="all";
 
 function prep(list){
   list.forEach(x=>{
+    x.pl=x.pl||"Salesforge";
     x.s=x.mb.reduce((a,m)=>a+m[1],0); x.b=x.mb.reduce((a,m)=>a+m[2],0);
     x.st=status(x.s,x.b);
     x.mb.forEach(m=>{const s=status(m[1],m[2]); if(rank[s]>rank[x.st]) x.st=s;});
@@ -207,17 +209,19 @@ function prep(list){
 }
 // live response from /dashboard/health -> the table shape used below
 function fromLive(h){
-  const cap=p=>p? p.charAt(0).toUpperCase()+p.slice(1):"Unknown";
-  return h.domains.map(d=>({d:d.domain,p:cap(d.provider),mb:d.mailboxes.map(m=>[m.address,m.sends,m.bounces])}));
+  const prov=p=>p==="google"||p==="gmail"?"Gmail":p==="outlook"?"Outlook":p?p.charAt(0).toUpperCase()+p.slice(1):"Unknown";
+  const plat=p=>p==="instantly"?"Instantly":"Salesforge";
+  return h.domains.map(d=>({d:d.domain,p:prov(d.provider),pl:plat(d.platform),mb:d.mailboxes.map(m=>[m.address,m.sends,m.bounces])}));
 }
 
 function draw(){
-  const cnt={red:0,amber:0,green:0,low:0}; data.forEach(x=>cnt[x.st]++);
-  const allMb=data.flatMap(x=>x.mb.map(m=>({a:m[0],s:m[1],b:m[2],st:status(m[1],m[2]),d:x.d,p:x.p})));
+  const view=data.filter(x=>(fPlat==="all"||x.pl===fPlat)&&(fProv==="all"||x.p===fProv));
+  const cnt={red:0,amber:0,green:0,low:0}; view.forEach(x=>cnt[x.st]++);
+  const allMb=view.flatMap(x=>x.mb.map(m=>({a:m[0],s:m[1],b:m[2],st:status(m[1],m[2]),d:x.d,p:x.p})));
   const redMb=allMb.filter(m=>m.st==="red").sort((a,b)=>b.b/b.s-a.b/a.s);
   $("k-red").textContent=cnt.red; $("k-amber").textContent=cnt.amber; $("k-green").textContent=cnt.green;
   $("k-mb").textContent=allMb.filter(m=>m.s>0).length;
-  $("headline").textContent=redMb.length? redMb.length+" mailbox"+(redMb.length===1?"":"es")+" need"+(redMb.length===1?"s":"")+" attention" : "No mailboxes need attention";
+  $("headline").textContent=redMb.length? redMb.length+" mailbox"+(redMb.length===1?"":"es")+" need"+(redMb.length===1?"s":"")+" attention" : (view.length?"No mailboxes need attention":"Nothing matches this filter");
   $("tcc").textContent=redMb.length;
 
   const MAXV=6;
@@ -233,7 +237,7 @@ function draw(){
   chart.appendChild(ov); chart.style.paddingTop="20px";
   $("chartnote").textContent=(allMb.filter(m=>m.s>0&&m.s<MIN).length)+" more mailboxes under 30 sends not shown";
 
-  const order=["red","amber","green","low"], tot=data.length;
+  const order=["red","amber","green","low"], tot=view.length;
   let acc=0, stops=[];
   order.forEach(k=>{const p=tot?cnt[k]/tot*100:0; if(p>0){stops.push(`${COL[k]} ${acc}% ${acc+p}%`); acc+=p;}});
   $("donut").style.background=stops.length?`conic-gradient(${stops.join(",")})`:"#eee";
@@ -244,13 +248,13 @@ function draw(){
   // the DNS, blacklist and expiry columns only exist in the sample; live data does not have them yet
   document.querySelectorAll("#t th.x, #t td.x").forEach(e=>e.style.display=live?"none":"");
   const tb=document.querySelector("#t tbody"); tb.innerHTML="";
-  data.filter(x=>filter==="all"||x.p===filter).forEach(x=>{
+  view.forEach(x=>{
     const tr=document.createElement("tr"); tr.className="dom";
-    tr.innerHTML=`<td><span class="caret">&#9656;</span> <b style="font-weight:600">${x.d}</b></td><td class="muted">${x.p}</td><td><span class="dot" style="background:${COL[x.st]}"></span>${LBL[x.st]}</td><td class="num">${x.s}</td><td class="num">${x.b}</td><td class="num">${rate(x.s,x.b)}</td>`+(live?"":`<td class="x">${x.dns}</td><td class="x">${x.bl}</td><td class="muted x">${x.exp}</td>`);
+    tr.innerHTML=`<td><span class="caret">&#9656;</span> <b style="font-weight:600">${x.d}</b></td><td class="muted">${x.pl}</td><td class="muted">${x.p}</td><td><span class="dot" style="background:${COL[x.st]}"></span>${LBL[x.st]}</td><td class="num">${x.s}</td><td class="num">${x.b}</td><td class="num">${rate(x.s,x.b)}</td>`+(live?"":`<td class="x">${x.dns}</td><td class="x">${x.bl}</td><td class="muted x">${x.exp}</td>`);
     tb.appendChild(tr);
     const kids=x.mb.map(m=>{
       const s=status(m[1],m[2]); const r=document.createElement("tr"); r.className="mb"; r.style.display="none";
-      r.innerHTML=`<td>${m[0]}</td><td></td><td><span class="dot" style="background:${COL[s]}"></span>${LBL[s]}</td><td class="num">${m[1]}</td><td class="num">${m[2]}</td><td class="num">${rate(m[1],m[2])}</td>`+(live?"":'<td class="x"></td><td class="x"></td><td class="x"></td>');
+      r.innerHTML=`<td>${m[0]}</td><td></td><td></td><td><span class="dot" style="background:${COL[s]}"></span>${LBL[s]}</td><td class="num">${m[1]}</td><td class="num">${m[2]}</td><td class="num">${rate(m[1],m[2])}</td>`+(live?"":'<td class="x"></td><td class="x"></td><td class="x"></td>');
       tb.appendChild(r); return r;
     });
     tr.addEventListener("click",()=>{tr.classList.toggle("open");kids.forEach(r=>r.style.display=tr.classList.contains("open")?"":"none");});
@@ -272,14 +276,16 @@ async function load(fresh){
     if(!r.ok) throw new Error(r.status);
     const h=await r.json();
     live=true; data=prep(fromLive(h));
-    setBanner("<b>Live from Salesforge.</b> Last 30 days ("+h.window.fromDate+" to "+h.window.toDate+"). Salesforge mailboxes only: Instantly mailboxes, DNS, blacklist and domain expiry are not checked yet. No alert emails are sent yet.");
+    setBanner("<b>Live data.</b> Last 30 days ("+h.window.fromDate+" to "+h.window.toDate+"). "+(h.sources&&h.sources.instantly==="ok"?"Salesforge and Instantly mailboxes.":(h.sources&&h.sources.instantly==="failed"?"Salesforge mailboxes only: Instantly could not be read just now.":"Salesforge mailboxes only."))+" DNS, blacklist and domain expiry are not checked yet. No alert emails are sent yet.");
     $("when").textContent="Checked "+new Date(h.checkedAt).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
     draw();
   }catch(e){ useSample("Could not reach the live data ("+e.message+")."); }
 }
-document.querySelectorAll("#filter button").forEach(b=>b.addEventListener("click",()=>{
-  document.querySelectorAll("#filter button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); filter=b.dataset.f; draw();
-}));
+[["fPlat",v=>{fPlat=v;}],["fProv",v=>{fProv=v;}]].forEach(([id,set])=>{
+  document.querySelectorAll("#"+id+" button").forEach(b=>b.addEventListener("click",()=>{
+    document.querySelectorAll("#"+id+" button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); set(b.dataset.v); draw();
+  }));
+});
 $("refresh").addEventListener("click",()=>load(true));
 window.addEventListener("message",e=>{
   if(e.origin!==location.origin||e.source!==window.parent) return;
