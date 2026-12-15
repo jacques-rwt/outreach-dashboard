@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Health</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --ink:#161616; --muted:#6f6f73; --faint:#9a9a9f; --line:#e9e9ec; --bg:#fff;
+    --orange:#f97316; --orange-l:#fdba74; --link:#e8501a;
+    --teal:#22c4d6; --teal-l:#8bdfec;
+    --red:#e5532d; --amber:#f5a623; --green:#1fb5c6; --grey:#b3b3b8; --dark:#444;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  .app{min-height:100vh}
+  .side{border-right:1px solid var(--line);padding:22px 14px}
+  .logo{font-weight:700;font-size:15px;padding:0 10px 18px}
+  .nav a{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;color:var(--muted);text-decoration:none;margin-bottom:2px}
+  .nav a.on{background:#f4f4f6;color:var(--ink);font-weight:600}
+  .badge{background:var(--red);color:#fff;border-radius:10px;font-size:11px;font-weight:700;padding:1px 7px}
+  .main{padding:18px 28px 60px;width:min(100%,1600px)}
+  .banner{font-size:12px;color:#8a6a3a;background:#fff7ea;border:1px solid #f4dfb9;border-radius:8px;padding:7px 12px;margin-bottom:14px}
+  .head{display:flex;justify-content:space-between;align-items:flex-start}
+  .head h2{font-size:20px;font-weight:500;margin:0}
+  .ctrl{display:flex;gap:8px}
+  .ctrl select,.ctrl button{font:inherit;border:1px solid #d8d8dc;background:#fff;border-radius:8px;padding:6px 12px}
+  .date{color:var(--muted);font-size:13px;margin-top:14px}
+  .hero{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:26px}
+  .hero h1{font-size:34px;font-weight:500;margin:2px 0 0;letter-spacing:-.3px}
+  .kpis{display:flex;gap:30px;text-align:center}
+  .kpi .n{font-size:26px;font-weight:500;line-height:1.1}
+  .kpi .l{font-size:12.5px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:1fr 300px;gap:44px}
+  .sec-h{display:flex;align-items:baseline;gap:12px;margin:0 0 8px}
+  .sec-h b{font-size:15px;font-weight:600}
+  .sec-h span{color:var(--muted);font-size:12.5px}
+  .sec-h .r{margin-left:auto}
+  .chart{position:relative;padding:6px 0 14px}
+  .row{display:grid;grid-template-columns:230px 1fr 60px;align-items:center;gap:10px;height:24px}
+  .row .nm{font-size:12.5px;color:#3b3b3f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .track{position:relative;height:100%}
+  .bar{position:absolute;left:0;top:6px;height:12px;border-radius:3px}
+  .guide{position:absolute;top:-4px;bottom:-4px;border-left:1px dashed #cfcfd4}
+  .guide i{position:absolute;top:-16px;left:4px;font-style:normal;font-size:11px;color:var(--faint)}
+  .row .v{font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums}
+  .donut-wrap{display:flex;align-items:center;gap:16px;margin:10px 0 26px}
+  .donut{width:128px;height:128px;border-radius:50%;position:relative;flex:none}
+  .donut::after{content:"";position:absolute;inset:22px;background:#fff;border-radius:50%}
+  .donut .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:1}
+  .donut .c b{font-size:24px;font-weight:500;line-height:1}
+  .donut .c small{font-size:11px;color:var(--muted)}
+  .leg{flex:1;font-size:12.5px}
+  .leg div{display:flex;align-items:center;gap:8px;padding:2px 0}
+  .leg i{width:9px;height:9px;border-radius:50%;display:inline-block}
+  .leg em{margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
+  .tocheck{border-top:1px solid var(--line)}
+  .tocheck .item{padding:10px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
+  .tocheck .a{font-size:13.5px}
+  .tocheck .b{font-size:12px;color:var(--muted)}
+  .tocheck .r{color:var(--link);font-size:13px;white-space:nowrap}
+  .circ{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--link);color:var(--link);border-radius:10px;font-size:11px;padding:0 6px;margin-left:6px}
+  .link{color:var(--link);font-size:13px;text-decoration:none}
+  table{width:100%;border-collapse:collapse;margin-top:6px}
+  th{font-size:11.5px;font-weight:500;color:var(--muted);text-align:left;padding:8px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th.sample::after{content:" (sample)";color:#c08a3e}
+  td{padding:10px 8px;border-bottom:1px solid var(--line)}
+  tr.dom{cursor:pointer} tr.dom:hover td{background:#fafafb}
+  tr.mb td{background:#fafafb;font-size:13px;color:#3b3b3f}
+  tr.mb td:first-child{padding-left:30px}
+  .caret{display:inline-block;width:14px;color:var(--faint);transition:transform .15s}
+  tr.dom.open .caret{transform:rotate(90deg)}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+  .num{font-variant-numeric:tabular-nums}
+  .muted{color:var(--muted)}
+  .seg{display:inline-flex;border:1px solid #d8d8dc;border-radius:8px;overflow:hidden}
+  .seg button{border:0;background:#fff;padding:5px 12px;font:inherit;color:var(--muted);cursor:pointer}
+  .seg button.on{background:var(--ink);color:#fff}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:44px;margin-top:34px}
+  .rules{margin:6px 0 0;padding-left:18px;color:#3b3b3f;font-size:13px}
+  .rules li{margin:3px 0}
+  .email{font-size:12.5px;border:1px dashed #d4d4d9;border-radius:8px;padding:12px;margin-top:6px}
+  .email .s{font-weight:600;margin-bottom:6px}
+  .foot{color:var(--faint);font-size:12px;margin-top:26px}
+</style>
+</head>
+<body>
+<div class="app">
+  <main class="main">
+    <div class="banner" id="banner"><b>Staging preview.</b> Bounce and send numbers are a fixed snapshot from Salesforge (Nov 15 to Dec 15 2026), not live yet. DNS, blacklist and expiry columns are placeholders. No alert emails are sent.</div>
+
+    <div class="head">
+      <h2>Health</h2>
+      <div class="ctrl">
+        <span class="seg" id="fPlat" title="Platform"><button class="on" data-v="all">All platforms</button><button data-v="Salesforge">Salesforge</button><button data-v="Instantly">Instantly</button></span>
+        <span class="seg" id="fProv" title="Mailbox provider"><button class="on" data-v="all">All providers</button><button data-v="Outlook">Outlook</button><button data-v="Gmail">Gmail</button></span>
+        <select><option>Last 30 days</option></select>
+        <button id="refresh">Refresh</button>
+      </div>
+    </div>
+
+    <div class="date" id="when">Snapshot of Nov 15 to Dec 15 2026</div>
+    <div class="hero">
+      <h1 id="headline">3 mailboxes need attention</h1>
+      <div class="kpis">
+        <div class="kpi"><div class="n" id="k-red" style="color:var(--red)">2</div><div class="l">Domains red</div></div>
+        <div class="kpi"><div class="n" id="k-amber" style="color:var(--amber)">4</div><div class="l">Domains amber</div></div>
+        <div class="kpi"><div class="n" id="k-green" style="color:var(--green)">2</div><div class="l">Domains green</div></div>
+        <div class="kpi"><div class="n" id="k-mb">18</div><div class="l">Mailboxes sending</div></div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <section>
+        <div class="sec-h"><b>Bounce rate by mailbox</b><span>mailboxes with 30+ sends, worst first</span><span class="r" id="chartnote"></span></div>
+        <div class="chart" id="chart"></div>
+      </section>
+
+      <aside>
+        <div class="sec-h"><b>Domain status</b><span id="dcount"></span></div>
+        <div class="donut-wrap">
+          <div class="donut" id="donut"><div class="c"><b id="dtotal">9</b><small>domains</small></div></div>
+          <div class="leg" id="leg"></div>
+        </div>
+        <div class="sec-h"><b>Mailboxes to check</b><span class="circ" style="margin-left:0" id="tcc">3</span><a class="link r">Details &rarr;</a></div>
+        <div class="tocheck" id="tocheck"></div>
+      </aside>
+    </div>
+
+    <div class="sec-h" style="margin-top:34px">
+      <b>Domains</b><span>click a domain to see its mailboxes</span>
+          </div>
+    <table id="t">
+      <thead><tr>
+        <th>Domain</th><th>Platform</th><th>Provider</th><th>Status</th><th>Sends</th><th>Bounces</th><th>Bounce rate</th>
+        <th class="sample x">DNS</th><th class="sample x">Blacklist</th><th class="sample x">Expiry</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <div class="two">
+      <div>
+        <div class="sec-h"><b>How status is decided</b></div>
+        <ul class="rules">
+          <li><b style="color:var(--red)">Red:</b> bounce rate above 4%, any DNS failure, or a blacklist hit</li>
+          <li><b style="color:var(--amber)">Amber:</b> bounce rate above 2%</li>
+          <li><b style="color:var(--green)">Green:</b> 2% or lower, DNS passing, not blacklisted</li>
+          <li><b style="color:var(--faint)">Low volume:</b> under 30 sends in the window, shown but not rated</li>
+          <li>A domain takes the worst status of its mailboxes</li>
+          <li>30-day window because each mailbox sends only 25 to 95 emails a month</li>
+        </ul>
+      </div>
+      <div>
+        <div class="sec-h"><b>Alert email preview</b><span>example only, nothing is sent yet</span></div>
+        <div class="email">
+          <div class="s">Email health: 3 mailboxes red</div>
+          colby@mailrwtcapital.com, 4.7% bounce (64 sends)<br>
+          colbyk@mailrwtcapital.com, 4.5% bounce (66 sends)<br>
+          colbyk@inboxrwtcapital.com, 4.3% bounce (93 sends)<br><br>
+          Open the Health tab for details.
+        </div>
+        <div class="muted" style="margin-top:6px;font-size:12px">Sent once when a mailbox turns red and once when it recovers. No repeat emails while it stays red.</div>
+      </div>
+    </div>
+
+    <div class="foot">Not included yet: Warmforge placement data and warmup scores. Salesforge mailboxes have no warmup score in the data available to us.</div>
+  </main>
+</div>
+
+<script>
+const SAMPLE = [
+  {d:"mailrwtcapital.com",p:"Outlook",dns:"Pass",bl:"Clean",exp:"Sep 2027",mb:[
+    ["colby@mailrwtcapital.com",64,3],["colbyk@mailrwtcapital.com",66,3],["jay@mailrwtcapital.com",48,0]]},
+  {d:"inboxrwtcapital.com",p:"Outlook",dns:"Pass",bl:"Clean",exp:"Sep 2027",mb:[
+    ["colby@inboxrwtcapital.com",63,2],["colbyk@inboxrwtcapital.com",93,4],["jay@inboxrwtcapital.com",71,0]]},
+  {d:"rwtgrowthadvisors.com",p:"Gmail",dns:"Pass",bl:"Clean",exp:"Mar 2027",mb:[
+    ["colby@rwtgrowthadvisors.com",28,1],["colbyk@rwtgrowthadvisors.com",31,1]]},
+  {d:"rwtgrowthinc.com",p:"Gmail",dns:"Pass",bl:"Clean",exp:"Mar 2027",mb:[
+    ["colby@rwtgrowthinc.com",37,1]]},
+  {d:"rwtmaxima.com",p:"Gmail",dns:"Pass",bl:"Clean",exp:"Mar 2027",mb:[
+    ["colby@rwtmaxima.com",31,1]]},
+  {d:"rwtgrowthadvisors.co",p:"Gmail",dns:"Pass",bl:"Clean",exp:"Mar 2027",mb:[
+    ["colby@rwtgrowthadvisors.co",35,1],["jacques@rwtgrowthadvisors.co",10,0]]},
+  {d:"sendrwtcapital.com",p:"Gmail",dns:"Pass",bl:"Clean",exp:"Sep 2027",mb:[
+    ["colby@sendrwtcapital.com",44,0],["colbyk@sendrwtcapital.com",39,1],["jay@sendrwtcapital.com",11,0]]},
+  {d:"rwtmaxima.info",p:"Gmail",dns:"Pass",bl:"Clean",exp:"Mar 2027",mb:[
+    ["colby@rwtmaxima.info",35,0],["jacques@rwtmaxima.info",22,0],["admin@rwtmaxima.info",0,0]]},
+  {d:"rwtgrowth.info",p:"Gmail",dns:"Pass",bl:"Clean",exp:"Mar 2027",mb:[
+    ["colby@rwtgrowth.info",25,1]]}
+];
+const MIN=30, AMBER=2, RED=4;
+const COL={red:"#e5532d",amber:"#f5a623",green:"#1fb5c6",low:"#b3b3b8"};
+const LBL={red:"Red",amber:"Amber",green:"Green",low:"Low volume"};
+const rank={low:0,green:0,amber:1,red:2};
+const status=(s,b)=> s<MIN?"low":(b/s*100>RED?"red":b/s*100>AMBER?"amber":"green");
+const rate=(s,b)=> s? (b/s*100).toFixed(1)+"%":"n/a";
+const $=id=>document.getElementById(id);
+const API = (window.HEALTH_CONFIG && window.HEALTH_CONFIG.apiBase) || "https://outreach-sync-production.up.railway.app";
+let data=[], live=false, fPlat="all", fProv="all";
+
+function prep(list){
+  list.forEach(x=>{
+    x.pl=x.pl||"Salesforge";
+    x.s=x.mb.reduce((a,m)=>a+m[1],0); x.b=x.mb.reduce((a,m)=>a+m[2],0);
+    x.st=status(x.s,x.b);
+    x.mb.forEach(m=>{const s=status(m[1],m[2]); if(rank[s]>rank[x.st]) x.st=s;});
+  });
+  return list;
+}
+// live response from /dashboard/health -> the table shape used below
+function fromLive(h){
+  const prov=p=>p==="google"||p==="gmail"?"Gmail":p==="outlook"?"Outlook":p?p.charAt(0).toUpperCase()+p.slice(1):"Unknown";
+  const plat=p=>p==="instantly"?"Instantly":"Salesforge";
+  return h.domains.map(d=>({d:d.domain,p:prov(d.provider),pl:plat(d.platform),mb:d.mailboxes.map(m=>[m.address,m.sends,m.bounces])}));
+}
+
+function draw(){
+  const view=data.filter(x=>(fPlat==="all"||x.pl===fPlat)&&(fProv==="all"||x.p===fProv));
+  const cnt={red:0,amber:0,green:0,low:0}; view.forEach(x=>cnt[x.st]++);
+  const allMb=view.flatMap(x=>x.mb.map(m=>({a:m[0],s:m[1],b:m[2],st:status(m[1],m[2]),d:x.d,p:x.p})));
+  const redMb=allMb.filter(m=>m.st==="red").sort((a,b)=>b.b/b.s-a.b/a.s);
+  $("k-red").textContent=cnt.red; $("k-amber").textContent=cnt.amber; $("k-green").textContent=cnt.green;
+  $("k-mb").textContent=allMb.filter(m=>m.s>0).length;
+  $("headline").textContent=redMb.length? redMb.length+" mailbox"+(redMb.length===1?"":"es")+" need"+(redMb.length===1?"s":"")+" attention" : (view.length?"No mailboxes need attention":"Nothing matches this filter");
+  $("tcc").textContent=redMb.length;
+
+  const MAXV=6;
+  const rows=allMb.filter(m=>m.s>=MIN).sort((a,b)=>b.b/b.s-a.b/a.s);
+  const chart=$("chart");
+  chart.innerHTML=rows.map(m=>{
+    const r=m.b/m.s*100, w=Math.min(r/MAXV*100,100);
+    return `<div class="row"><div class="nm" title="${m.a}">${m.a}</div><div class="track"><div class="bar" style="width:${w}%;background:linear-gradient(90deg,${COL[m.st]}66,${COL[m.st]})"></div></div><div class="v">${r.toFixed(1)}%</div></div>`;
+  }).join("");
+  const ov=document.createElement("div");
+  ov.style.cssText="position:absolute;left:240px;right:70px;top:6px;bottom:14px;pointer-events:none";
+  [[AMBER,"2%"],[RED,"4%"]].forEach(([v,t])=>{const g=document.createElement("div");g.className="guide";g.style.left=(v/MAXV*100)+"%";g.innerHTML="<i>"+t+"</i>";ov.appendChild(g);});
+  chart.appendChild(ov); chart.style.paddingTop="20px";
+  $("chartnote").textContent=(allMb.filter(m=>m.s>0&&m.s<MIN).length)+" more mailboxes under 30 sends not shown";
+
+  const order=["red","amber","green","low"], tot=view.length;
+  let acc=0, stops=[];
+  order.forEach(k=>{const p=tot?cnt[k]/tot*100:0; if(p>0){stops.push(`${COL[k]} ${acc}% ${acc+p}%`); acc+=p;}});
+  $("donut").style.background=stops.length?`conic-gradient(${stops.join(",")})`:"#eee";
+  $("dtotal").textContent=tot; $("dcount").textContent=tot+" domains";
+  $("leg").innerHTML=order.map(k=>`<div><i style="background:${COL[k]}"></i>${LBL[k]}<em>${cnt[k]}</em></div>`).join("");
+  $("tocheck").innerHTML=redMb.map(m=>`<div class="item"><div><div class="a">${m.a}</div><div class="b">${m.d} &middot; ${m.p} &middot; ${m.s} sends</div></div><div class="r">${rate(m.s,m.b)}</div></div>`).join("")||'<div class="item"><div class="b">None over 4%.</div></div>';
+
+  // the DNS, blacklist and expiry columns only exist in the sample; live data does not have them yet
+  document.querySelectorAll("#t th.x, #t td.x").forEach(e=>e.style.display=live?"none":"");
+  const tb=document.querySelector("#t tbody"); tb.innerHTML="";
+  view.forEach(x=>{
+    const tr=document.createElement("tr"); tr.className="dom";
+    tr.innerHTML=`<td><span class="caret">&#9656;</span> <b style="font-weight:600">${x.d}</b></td><td class="muted">${x.pl}</td><td class="muted">${x.p}</td><td><span class="dot" style="background:${COL[x.st]}"></span>${LBL[x.st]}</td><td class="num">${x.s}</td><td class="num">${x.b}</td><td class="num">${rate(x.s,x.b)}</td>`+(live?"":`<td class="x">${x.dns}</td><td class="x">${x.bl}</td><td class="muted x">${x.exp}</td>`);
+    tb.appendChild(tr);
+    const kids=x.mb.map(m=>{
+      const s=status(m[1],m[2]); const r=document.createElement("tr"); r.className="mb"; r.style.display="none";
+      r.innerHTML=`<td>${m[0]}</td><td></td><td></td><td><span class="dot" style="background:${COL[s]}"></span>${LBL[s]}</td><td class="num">${m[1]}</td><td class="num">${m[2]}</td><td class="num">${rate(m[1],m[2])}</td>`+(live?"":'<td class="x"></td><td class="x"></td><td class="x"></td>');
+      tb.appendChild(r); return r;
+    });
+    tr.addEventListener("click",()=>{tr.classList.toggle("open");kids.forEach(r=>r.style.display=tr.classList.contains("open")?"":"none");});
+  });
+}
+
+function setBanner(html){ $("banner").innerHTML=html; }
+function useSample(why){
+  live=false; data=prep(JSON.parse(JSON.stringify(SAMPLE)));
+  setBanner("<b>Snapshot, not live.</b> "+why+" Numbers are a fixed Salesforge snapshot (Nov 15 to Dec 15 2026). DNS, blacklist and expiry are placeholders.");
+  $("when").textContent="Snapshot of Nov 15 to Dec 15 2026";
+  draw();
+}
+let key=null, tried=false;
+async function load(fresh){
+  if(!key){ useSample("Waiting for the dashboard password (log in with it, not demo mode)."); return; }
+  try{
+    const r=await fetch(API+"/dashboard/health"+(fresh?"?fresh=1":""),{headers:{"x-dashboard-key":key}});
+    if(!r.ok) throw new Error(r.status);
+    const h=await r.json();
+    live=true; data=prep(fromLive(h));
+    setBanner("<b>Live data.</b> Last 30 days ("+h.window.fromDate+" to "+h.window.toDate+"). "+(h.sources&&h.sources.instantly==="ok"?"Salesforge and Instantly mailboxes.":(h.sources&&h.sources.instantly==="failed"?"Salesforge mailboxes only: Instantly could not be read just now.":"Salesforge mailboxes only."))+" DNS, blacklist and domain expiry are not checked yet. No alert emails are sent yet.");
+    $("when").textContent="Checked "+new Date(h.checkedAt).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+    draw();
+  }catch(e){ useSample("Could not reach the live data ("+e.message+")."); }
+}
+[["fPlat",v=>{fPlat=v;}],["fProv",v=>{fProv=v;}]].forEach(([id,set])=>{
+  document.querySelectorAll("#"+id+" button").forEach(b=>b.addEventListener("click",()=>{
+    document.querySelectorAll("#"+id+" button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); set(b.dataset.v); draw();
+  }));
+});
+$("refresh").addEventListener("click",()=>load(true));
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||e.source!==window.parent) return;
+  if(e.data&&e.data.type==="health-key"&&typeof e.data.key==="string"&&e.data.key!==key){ key=e.data.key; load(false); }
+});
+if(window.parent&&window.parent!==window) window.parent.postMessage({type:"health-ready"},location.origin);
+useSample("Waiting for the dashboard password.");
+</script>
+</body>
+</html>

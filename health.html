@@ -94,6 +94,7 @@
       <div class="ctrl">
         <span class="seg" id="fPlat" title="Platform"><button class="on" data-v="all">All platforms</button><button data-v="Salesforge">Salesforge</button><button data-v="Instantly">Instantly</button></span>
         <span class="seg" id="fProv" title="Mailbox provider"><button class="on" data-v="all">All providers</button><button data-v="Outlook">Outlook</button><button data-v="Gmail">Gmail</button></span>
+        <select id="fSrc" title="Where the mailboxes were bought"><option value="all">All sources</option><option>Mailforge</option><option>Primeforge</option><option>Instantly</option></select>
         <select><option>Last 30 days</option></select>
         <button id="refresh">Refresh</button>
       </div>
@@ -132,7 +133,7 @@
           </div>
     <table id="t">
       <thead><tr>
-        <th>Domain</th><th>Platform</th><th>Provider</th><th>Status</th><th>Sends</th><th>Bounces</th><th>Bounce rate</th>
+        <th>Domain</th><th>Platform</th><th>Source</th><th>Provider</th><th>Status</th><th>Sends</th><th>Bounces</th><th>Bounce rate</th>
         <th class="sample x">DNS</th><th class="sample x">Blacklist</th><th class="sample x">Expiry</th>
       </tr></thead>
       <tbody></tbody>
@@ -196,11 +197,16 @@ const status=(s,b)=> s<MIN?"low":(b/s*100>RED?"red":b/s*100>AMBER?"amber":"green
 const rate=(s,b)=> s? (b/s*100).toFixed(1)+"%":"n/a";
 const $=id=>document.getElementById(id);
 const API = (window.HEALTH_CONFIG && window.HEALTH_CONFIG.apiBase) || "https://outreach-sync-production.up.railway.app";
-let data=[], live=false, fPlat="all", fProv="all";
+let data=[], live=false, fPlat="all", fProv="all", fSrc="all";
+// Where each Salesforge domain was bought. Primeforge confirmed by Jacques (Dec 15 2026). Mailforge is inferred: the 6 other
+// Salesforge domains hold exactly the 10 mailboxes he imported from Mailforge. Instantly mailboxes are Instantly done-for-you.
+const SOURCE={"mailrwtcapital.com":"Primeforge","inboxrwtcapital.com":"Primeforge","sendrwtcapital.com":"Primeforge",
+  "rwtgrowthadvisors.com":"Mailforge","rwtgrowthinc.com":"Mailforge","rwtgrowth.info":"Mailforge","rwtmaxima.com":"Mailforge","rwtgrowthadvisors.co":"Mailforge","rwtmaxima.info":"Mailforge"};
 
 function prep(list){
   list.forEach(x=>{
     x.pl=x.pl||"Salesforge";
+    x.src=x.pl==="Instantly"?"Instantly":(SOURCE[x.d]||"Unknown");
     x.s=x.mb.reduce((a,m)=>a+m[1],0); x.b=x.mb.reduce((a,m)=>a+m[2],0);
     x.st=status(x.s,x.b);
     x.mb.forEach(m=>{const s=status(m[1],m[2]); if(rank[s]>rank[x.st]) x.st=s;});
@@ -215,7 +221,7 @@ function fromLive(h){
 }
 
 function draw(){
-  const view=data.filter(x=>(fPlat==="all"||x.pl===fPlat)&&(fProv==="all"||x.p===fProv));
+  const view=data.filter(x=>(fPlat==="all"||x.pl===fPlat)&&(fProv==="all"||x.p===fProv)&&(fSrc==="all"||x.src===fSrc));
   const cnt={red:0,amber:0,green:0,low:0}; view.forEach(x=>cnt[x.st]++);
   const allMb=view.flatMap(x=>x.mb.map(m=>({a:m[0],s:m[1],b:m[2],st:status(m[1],m[2]),d:x.d,p:x.p})));
   const redMb=allMb.filter(m=>m.st==="red").sort((a,b)=>b.b/b.s-a.b/a.s);
@@ -250,11 +256,11 @@ function draw(){
   const tb=document.querySelector("#t tbody"); tb.innerHTML="";
   view.forEach(x=>{
     const tr=document.createElement("tr"); tr.className="dom";
-    tr.innerHTML=`<td><span class="caret">&#9656;</span> <b style="font-weight:600">${x.d}</b></td><td class="muted">${x.pl}</td><td class="muted">${x.p}</td><td><span class="dot" style="background:${COL[x.st]}"></span>${LBL[x.st]}</td><td class="num">${x.s}</td><td class="num">${x.b}</td><td class="num">${rate(x.s,x.b)}</td>`+(live?"":`<td class="x">${x.dns}</td><td class="x">${x.bl}</td><td class="muted x">${x.exp}</td>`);
+    tr.innerHTML=`<td><span class="caret">&#9656;</span> <b style="font-weight:600">${x.d}</b></td><td class="muted">${x.pl}</td><td class="muted">${x.src}</td><td class="muted">${x.p}</td><td><span class="dot" style="background:${COL[x.st]}"></span>${LBL[x.st]}</td><td class="num">${x.s}</td><td class="num">${x.b}</td><td class="num">${rate(x.s,x.b)}</td>`+(live?"":`<td class="x">${x.dns}</td><td class="x">${x.bl}</td><td class="muted x">${x.exp}</td>`);
     tb.appendChild(tr);
     const kids=x.mb.map(m=>{
       const s=status(m[1],m[2]); const r=document.createElement("tr"); r.className="mb"; r.style.display="none";
-      r.innerHTML=`<td>${m[0]}</td><td></td><td></td><td><span class="dot" style="background:${COL[s]}"></span>${LBL[s]}</td><td class="num">${m[1]}</td><td class="num">${m[2]}</td><td class="num">${rate(m[1],m[2])}</td>`+(live?"":'<td class="x"></td><td class="x"></td><td class="x"></td>');
+      r.innerHTML=`<td>${m[0]}</td><td></td><td></td><td></td><td><span class="dot" style="background:${COL[s]}"></span>${LBL[s]}</td><td class="num">${m[1]}</td><td class="num">${m[2]}</td><td class="num">${rate(m[1],m[2])}</td>`+(live?"":'<td class="x"></td><td class="x"></td><td class="x"></td>');
       tb.appendChild(r); return r;
     });
     tr.addEventListener("click",()=>{tr.classList.toggle("open");kids.forEach(r=>r.style.display=tr.classList.contains("open")?"":"none");});
@@ -286,6 +292,7 @@ async function load(fresh){
     document.querySelectorAll("#"+id+" button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); set(b.dataset.v); draw();
   }));
 });
+$("fSrc").addEventListener("change",e=>{fSrc=e.target.value;draw();});
 $("refresh").addEventListener("click",()=>load(true));
 window.addEventListener("message",e=>{
   if(e.origin!==location.origin||e.source!==window.parent) return;
