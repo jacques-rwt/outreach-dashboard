@@ -3397,7 +3397,7 @@ function showTab(name) {
     $('spxNote').hidden = S.mode !== 'demo';
     sendKeyToSpintax();
   }
-  if (hlt) { const hf = $('healthFrame'); if (!hf.getAttribute('src')) hf.setAttribute('src', hf.dataset.src); }
+  if (hlt) { const hf = $('healthFrame'); if (!hf.getAttribute('src')) hf.setAttribute('src', hf.dataset.src); else sendKeyToHealth(); }
   if (byr || hom) bvOpen();
   if (hom) drawHome();
   try { history.replaceState(null, '', hlt ? '#health' : spx ? '#spintax' : byr ? '#buyers' : hom ? location.pathname + location.search : '#outreach'); } catch {}
@@ -3413,6 +3413,17 @@ window.addEventListener('message', e => {
   if (e.data && e.data.type === 'spintax-ready') sendKeyToSpintax();
 });
 $('spintaxFrame').addEventListener('load', sendKeyToSpintax);
+/* Health tab: same hand-off, own message names. Demo mode sends nothing, so the page shows its fixed snapshot. */
+function sendKeyToHealth() {
+  const f = $('healthFrame');
+  if (S.mode === 'live' && S.key && f && f.contentWindow) f.contentWindow.postMessage({ type: 'health-key', key: S.key }, location.origin);
+}
+window.addEventListener('message', e => {
+  const f = $('healthFrame');
+  if (e.origin !== location.origin || !f || e.source !== f.contentWindow) return;
+  if (e.data && e.data.type === 'health-ready') sendKeyToHealth();
+});
+$('healthFrame').addEventListener('load', sendKeyToHealth);
 
 /* ================= WIRING ================= */
 $('loginBtn').addEventListener('click', login);

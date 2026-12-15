@@ -87,16 +87,17 @@
 <body>
 <div class="app">
   <main class="main">
-    <div class="banner"><b>Staging preview.</b> Bounce and send numbers are a fixed snapshot from Salesforge (Nov 15 to Dec 15 2026), not live yet. DNS, blacklist and expiry columns are placeholders. No alert emails are sent.</div>
+    <div class="banner" id="banner"><b>Staging preview.</b> Bounce and send numbers are a fixed snapshot from Salesforge (Nov 15 to Dec 15 2026), not live yet. DNS, blacklist and expiry columns are placeholders. No alert emails are sent.</div>
 
     <div class="head">
       <h2>Health</h2>
       <div class="ctrl">
         <select><option>Last 30 days</option></select>
+        <button id="refresh">Refresh</button>
       </div>
     </div>
 
-    <div class="date">Snapshot of Nov 15 to Dec 15 2026</div>
+    <div class="date" id="when">Snapshot of Nov 15 to Dec 15 2026</div>
     <div class="hero">
       <h1 id="headline">3 mailboxes need attention</h1>
       <div class="kpis">
@@ -131,7 +132,7 @@
     <table id="t">
       <thead><tr>
         <th>Domain</th><th>Provider</th><th>Status</th><th>Sends</th><th>Bounces</th><th>Bounce rate</th>
-        <th class="sample">DNS</th><th class="sample">Blacklist</th><th class="sample">Expiry</th>
+        <th class="sample x">DNS</th><th class="sample x">Blacklist</th><th class="sample x">Expiry</th>
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -166,7 +167,7 @@
 </div>
 
 <script>
-const data = [
+const SAMPLE = [
   {d:"mailrwtcapital.com",p:"Outlook",dns:"Pass",bl:"Clean",exp:"Sep 2027",mb:[
     ["colby@mailrwtcapital.com",64,3],["colbyk@mailrwtcapital.com",66,3],["jay@mailrwtcapital.com",48,0]]},
   {d:"inboxrwtcapital.com",p:"Outlook",dns:"Pass",bl:"Clean",exp:"Sep 2027",mb:[
@@ -192,74 +193,100 @@ const LBL={red:"Red",amber:"Amber",green:"Green",low:"Low volume"};
 const rank={low:0,green:0,amber:1,red:2};
 const status=(s,b)=> s<MIN?"low":(b/s*100>RED?"red":b/s*100>AMBER?"amber":"green");
 const rate=(s,b)=> s? (b/s*100).toFixed(1)+"%":"n/a";
-const provOf={}; data.forEach(x=>x.mb.forEach(m=>provOf[m[0]]=[x.d,x.p]));
+const $=id=>document.getElementById(id);
+const API = (window.HEALTH_CONFIG && window.HEALTH_CONFIG.apiBase) || "https://outreach-sync-production.up.railway.app";
+let data=[], live=false, filter="all";
 
-// domain rollups
-data.forEach(x=>{
-  x.s=x.mb.reduce((a,m)=>a+m[1],0); x.b=x.mb.reduce((a,m)=>a+m[2],0);
-  x.st=status(x.s,x.b);
-  x.mb.forEach(m=>{const s=status(m[1],m[2]); if(rank[s]>rank[x.st]) x.st=s;});
-});
-const cnt={red:0,amber:0,green:0,low:0}; data.forEach(x=>cnt[x.st]++);
-const allMb=data.flatMap(x=>x.mb.map(m=>({a:m[0],s:m[1],b:m[2],st:status(m[1],m[2]),d:x.d,p:x.p})));
-const redMb=allMb.filter(m=>m.st==="red").sort((a,b)=>b.b/b.s-a.b/a.s);
+function prep(list){
+  list.forEach(x=>{
+    x.s=x.mb.reduce((a,m)=>a+m[1],0); x.b=x.mb.reduce((a,m)=>a+m[2],0);
+    x.st=status(x.s,x.b);
+    x.mb.forEach(m=>{const s=status(m[1],m[2]); if(rank[s]>rank[x.st]) x.st=s;});
+  });
+  return list;
+}
+// live response from /dashboard/health -> the table shape used below
+function fromLive(h){
+  const cap=p=>p? p.charAt(0).toUpperCase()+p.slice(1):"Unknown";
+  return h.domains.map(d=>({d:d.domain,p:cap(d.provider),mb:d.mailboxes.map(m=>[m.address,m.sends,m.bounces])}));
+}
 
-// KPIs / headline
-document.getElementById("k-red").textContent=cnt.red;
-document.getElementById("k-amber").textContent=cnt.amber;
-document.getElementById("k-green").textContent=cnt.green;
-document.getElementById("k-mb").textContent=allMb.filter(m=>m.s>0).length;
-document.getElementById("headline").textContent=redMb.length+" mailbox"+(redMb.length===1?"":"es")+" need"+(redMb.length===1?"s":"")+" attention";
-document.getElementById("tcc").textContent=redMb.length;
+function draw(){
+  const cnt={red:0,amber:0,green:0,low:0}; data.forEach(x=>cnt[x.st]++);
+  const allMb=data.flatMap(x=>x.mb.map(m=>({a:m[0],s:m[1],b:m[2],st:status(m[1],m[2]),d:x.d,p:x.p})));
+  const redMb=allMb.filter(m=>m.st==="red").sort((a,b)=>b.b/b.s-a.b/a.s);
+  $("k-red").textContent=cnt.red; $("k-amber").textContent=cnt.amber; $("k-green").textContent=cnt.green;
+  $("k-mb").textContent=allMb.filter(m=>m.s>0).length;
+  $("headline").textContent=redMb.length? redMb.length+" mailbox"+(redMb.length===1?"":"es")+" need"+(redMb.length===1?"s":"")+" attention" : "No mailboxes need attention";
+  $("tcc").textContent=redMb.length;
 
-// chart: mailboxes with 30+ sends
-const MAXV=6;
-const rows=allMb.filter(m=>m.s>=MIN).sort((a,b)=>b.b/b.s-a.b/a.s);
-const chart=document.getElementById("chart");
-chart.innerHTML=rows.map(m=>{
-  const r=m.b/m.s*100, w=Math.min(r/MAXV*100,100);
-  return `<div class="row"><div class="nm" title="${m.a}">${m.a}</div><div class="track"><div class="bar" style="width:${w}%;background:linear-gradient(90deg,${COL[m.st]}66,${COL[m.st]})"></div></div><div class="v">${r.toFixed(1)}%</div></div>`;
-}).join("");
-// guides (positioned inside a track-width overlay)
-const ov=document.createElement("div");
-ov.style.cssText="position:absolute;left:240px;right:70px;top:6px;bottom:14px;pointer-events:none";
-[[AMBER,"2%"],[RED,"4%"]].forEach(([v,t])=>{const g=document.createElement("div");g.className="guide";g.style.left=(v/MAXV*100)+"%";g.innerHTML="<i>"+t+"</i>";ov.appendChild(g);});
-chart.appendChild(ov);
-chart.style.paddingTop="20px";
-document.getElementById("chartnote").textContent=(allMb.filter(m=>m.s>0&&m.s<MIN).length)+" more mailboxes under 30 sends not shown";
+  const MAXV=6;
+  const rows=allMb.filter(m=>m.s>=MIN).sort((a,b)=>b.b/b.s-a.b/a.s);
+  const chart=$("chart");
+  chart.innerHTML=rows.map(m=>{
+    const r=m.b/m.s*100, w=Math.min(r/MAXV*100,100);
+    return `<div class="row"><div class="nm" title="${m.a}">${m.a}</div><div class="track"><div class="bar" style="width:${w}%;background:linear-gradient(90deg,${COL[m.st]}66,${COL[m.st]})"></div></div><div class="v">${r.toFixed(1)}%</div></div>`;
+  }).join("");
+  const ov=document.createElement("div");
+  ov.style.cssText="position:absolute;left:240px;right:70px;top:6px;bottom:14px;pointer-events:none";
+  [[AMBER,"2%"],[RED,"4%"]].forEach(([v,t])=>{const g=document.createElement("div");g.className="guide";g.style.left=(v/MAXV*100)+"%";g.innerHTML="<i>"+t+"</i>";ov.appendChild(g);});
+  chart.appendChild(ov); chart.style.paddingTop="20px";
+  $("chartnote").textContent=(allMb.filter(m=>m.s>0&&m.s<MIN).length)+" more mailboxes under 30 sends not shown";
 
-// donut + legend
-const order=["red","amber","green","low"]; const tot=data.length;
-let acc=0, stops=[];
-order.forEach(k=>{const p=cnt[k]/tot*100; if(p>0){stops.push(`${COL[k]} ${acc}% ${acc+p}%`); acc+=p;}});
-document.getElementById("donut").style.background=`conic-gradient(${stops.join(",")})`;
-document.getElementById("dtotal").textContent=tot;
-document.getElementById("dcount").textContent=tot+" domains";
-document.getElementById("leg").innerHTML=order.map(k=>`<div><i style="background:${COL[k]}"></i>${LBL[k]}<em>${cnt[k]}</em></div>`).join("");
+  const order=["red","amber","green","low"], tot=data.length;
+  let acc=0, stops=[];
+  order.forEach(k=>{const p=tot?cnt[k]/tot*100:0; if(p>0){stops.push(`${COL[k]} ${acc}% ${acc+p}%`); acc+=p;}});
+  $("donut").style.background=stops.length?`conic-gradient(${stops.join(",")})`:"#eee";
+  $("dtotal").textContent=tot; $("dcount").textContent=tot+" domains";
+  $("leg").innerHTML=order.map(k=>`<div><i style="background:${COL[k]}"></i>${LBL[k]}<em>${cnt[k]}</em></div>`).join("");
+  $("tocheck").innerHTML=redMb.map(m=>`<div class="item"><div><div class="a">${m.a}</div><div class="b">${m.d} &middot; ${m.p} &middot; ${m.s} sends</div></div><div class="r">${rate(m.s,m.b)}</div></div>`).join("")||'<div class="item"><div class="b">None over 4%.</div></div>';
 
-// mailboxes to check
-document.getElementById("tocheck").innerHTML=redMb.map(m=>`<div class="item"><div><div class="a">${m.a}</div><div class="b">${m.d} &middot; ${m.p} &middot; ${m.s} sends</div></div><div class="r">${rate(m.s,m.b)}</div></div>`).join("");
-
-// table
-const tb=document.querySelector("#t tbody"); let filter="all";
-function render(){
-  tb.innerHTML="";
+  // the DNS, blacklist and expiry columns only exist in the sample; live data does not have them yet
+  document.querySelectorAll("#t th.x, #t td.x").forEach(e=>e.style.display=live?"none":"");
+  const tb=document.querySelector("#t tbody"); tb.innerHTML="";
   data.filter(x=>filter==="all"||x.p===filter).forEach(x=>{
     const tr=document.createElement("tr"); tr.className="dom";
-    tr.innerHTML=`<td><span class="caret">&#9656;</span> <b style="font-weight:600">${x.d}</b></td><td class="muted">${x.p}</td><td><span class="dot" style="background:${COL[x.st]}"></span>${LBL[x.st]}</td><td class="num">${x.s}</td><td class="num">${x.b}</td><td class="num">${rate(x.s,x.b)}</td><td>${x.dns}</td><td>${x.bl}</td><td class="muted">${x.exp}</td>`;
+    tr.innerHTML=`<td><span class="caret">&#9656;</span> <b style="font-weight:600">${x.d}</b></td><td class="muted">${x.p}</td><td><span class="dot" style="background:${COL[x.st]}"></span>${LBL[x.st]}</td><td class="num">${x.s}</td><td class="num">${x.b}</td><td class="num">${rate(x.s,x.b)}</td>`+(live?"":`<td class="x">${x.dns}</td><td class="x">${x.bl}</td><td class="muted x">${x.exp}</td>`);
     tb.appendChild(tr);
     const kids=x.mb.map(m=>{
       const s=status(m[1],m[2]); const r=document.createElement("tr"); r.className="mb"; r.style.display="none";
-      r.innerHTML=`<td>${m[0]}</td><td></td><td><span class="dot" style="background:${COL[s]}"></span>${LBL[s]}</td><td class="num">${m[1]}</td><td class="num">${m[2]}</td><td class="num">${rate(m[1],m[2])}</td><td></td><td></td><td></td>`;
+      r.innerHTML=`<td>${m[0]}</td><td></td><td><span class="dot" style="background:${COL[s]}"></span>${LBL[s]}</td><td class="num">${m[1]}</td><td class="num">${m[2]}</td><td class="num">${rate(m[1],m[2])}</td>`+(live?"":'<td class="x"></td><td class="x"></td><td class="x"></td>');
       tb.appendChild(r); return r;
     });
     tr.addEventListener("click",()=>{tr.classList.toggle("open");kids.forEach(r=>r.style.display=tr.classList.contains("open")?"":"none");});
   });
 }
+
+function setBanner(html){ $("banner").innerHTML=html; }
+function useSample(why){
+  live=false; data=prep(JSON.parse(JSON.stringify(SAMPLE)));
+  setBanner("<b>Snapshot, not live.</b> "+why+" Numbers are a fixed Salesforge snapshot (Nov 15 to Dec 15 2026). DNS, blacklist and expiry are placeholders.");
+  $("when").textContent="Snapshot of Nov 15 to Dec 15 2026";
+  draw();
+}
+let key=null, tried=false;
+async function load(fresh){
+  if(!key){ useSample("Waiting for the dashboard password (log in with it, not demo mode)."); return; }
+  try{
+    const r=await fetch(API+"/dashboard/health"+(fresh?"?fresh=1":""),{headers:{"x-dashboard-key":key}});
+    if(!r.ok) throw new Error(r.status);
+    const h=await r.json();
+    live=true; data=prep(fromLive(h));
+    setBanner("<b>Live from Salesforge.</b> Last 30 days ("+h.window.fromDate+" to "+h.window.toDate+"). Salesforge mailboxes only: Instantly mailboxes, DNS, blacklist and domain expiry are not checked yet. No alert emails are sent yet.");
+    $("when").textContent="Checked "+new Date(h.checkedAt).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+    draw();
+  }catch(e){ useSample("Could not reach the live data ("+e.message+")."); }
+}
 document.querySelectorAll("#filter button").forEach(b=>b.addEventListener("click",()=>{
-  document.querySelectorAll("#filter button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); filter=b.dataset.f; render();
+  document.querySelectorAll("#filter button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); filter=b.dataset.f; draw();
 }));
-render();
+$("refresh").addEventListener("click",()=>load(true));
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||e.source!==window.parent) return;
+  if(e.data&&e.data.type==="health-key"&&typeof e.data.key==="string"&&e.data.key!==key){ key=e.data.key; load(false); }
+});
+if(window.parent&&window.parent!==window) window.parent.postMessage({type:"health-ready"},location.origin);
+useSample("Waiting for the dashboard password.");
 </script>
 </body>
 </html>
